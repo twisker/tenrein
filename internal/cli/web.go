@@ -94,7 +94,8 @@ func webCmd() *cobra.Command {
 			}
 			fmt.Println("TenRein Mobile Web Console listening on:")
 			for _, a := range bound {
-				fmt.Printf("  http://%s/?token=%s\n", a, token)
+				fmt.Printf("  console: http://%s/?token=%s\n", a, token)
+				fmt.Printf("  widget:  http://%s/widget?token=%s\n", a, token)
 			}
 			fmt.Println("\nScan the QR code from your phone on the same EasyTier/LAN network. Press Ctrl-C to stop.")
 			<-ctx.Done()

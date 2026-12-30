@@ -93,3 +93,73 @@ func TestMobileWebAuthAndApproveS2(t *testing.T) {
 		t.Fatalf("approve = %d approvedID=%q", rec.Code, fb.approvedID)
 	}
 }
+
+func TestWidgetDeepLinkAndTrayHooks(t *testing.T) {
+	fb := &fakeBackend{}
+	var minimized bool
+	var openedID string
+	h := HandlerWithOptions(fb, "tok-xyz", Options{
+		DesktopMode: true,
+		TrayActive:  true,
+		OnMinimize:  func() { minimized = true },
+		OnOpen:      func(id string) { openedID = id },
+	})
+
+	// Token + focus query redirects directly to /ui#inst=<id>.
+	req := httptest.NewRequest(http.MethodGet, "http://10.144.144.2:7435/?token=tok-xyz&focus=i1", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/ui#inst=i1" {
+		t.Fatalf("focus redirect = %d loc=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Compact /api/widget returns traffic lights + deep-link URLs.
+	req = httptest.NewRequest(http.MethodGet, "http://10.144.144.2:7435/api/widget", nil)
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Fatalf("/api/widget = %d", rec.Code)
+	}
+	var wp WidgetPayload
+	if err := json.Unmarshal(rec.Body.Bytes(), &wp); err != nil {
+		t.Fatalf("parse widget json: %v", err)
+	}
+	if wp.Aggregate.Light != "yellow" || wp.Aggregate.NeedsMe != 1 || len(wp.Items) != 1 || !strings.Contains(wp.Items[0].URL, "#inst=i1") {
+		t.Fatalf("unexpected widget payload: %+v", wp)
+	}
+
+	// iOS Scriptable script embeds origin + token.
+	req = httptest.NewRequest(http.MethodGet, "http://10.144.144.2:7435/widget/scriptable.js", nil)
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "http://10.144.144.2:7435") || !strings.Contains(rec.Body.String(), "tok-xyz") {
+		t.Fatalf("scriptable.js = %d", rec.Code)
+	}
+
+	// Compact /widget HTML page renders.
+	req = httptest.NewRequest(http.MethodGet, "/widget", nil)
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), "TenRein Lights") {
+		t.Fatalf("/widget = %d", rec.Code)
+	}
+
+	// Desktop tray minimize & open hooks work.
+	req = httptest.NewRequest(http.MethodPost, "/api/window/minimize", nil)
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || !minimized {
+		t.Fatalf("minimize = %d minimized=%v", rec.Code, minimized)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/api/window/open", strings.NewReader(`{"id":"i1"}`))
+	req.Header.Set("Authorization", "Bearer tok-xyz")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || openedID != "i1" {
+		t.Fatalf("open = %d openedID=%q", rec.Code, openedID)
+	}
+}

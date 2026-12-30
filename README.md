@@ -41,7 +41,7 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 | M2 多机去中心化（v0.1）| Ed25519 根密钥、X.509 设备/节点证书与吊销、防回滚签名名册、EasyTier 网络层、mTLS、多节点 TUI/CLI、安装与卸载脚本 | ✅ 已完成 |
 | M3 运维能力（v0.2）| 账号 profile 与原地换号重启、跨 harness 交接包、DeepSeek Harness 本地 API、tmux 兼容、脱离终端运行、批量操作与 TUI 联动 | ✅ 已完成 |
 | M4 GUI 只读与手机网页（v0.3）| macOS Swift / Windows C# / Linux Go 原生 GUI 辅助进程、4 个内置 GUI 规则包、按需截图与可选视觉模型兜底、内置中英文手机网页控制端 | ✅ 已完成 |
-| M5 GUI 交互、桌面端、硬件灯与一键自安装（v0.4）| GUI 交互点击/输入（S7）、桌面双栏控制端（`tenrein desktop`）、硬件红绿灯（WS / MQTT）、`tenrein setup` / `config` / EasyTier 一键安装、AI Harness 自安装 Skill | ✅ 已完成 |
+| M5 GUI 交互、桌面托盘、手机小组件与一键自安装（v0.4）| GUI 交互点击/输入（S7）、Hallmark Wayfind 风格桌面双栏控制端与系统托盘（`tenrein desktop --tray-only`，仅显红绿灯+名称）、手机桌面红绿灯小组件（`/widget` PWA + iOS Scriptable + Android JSON 深链直达）、硬件红绿灯（WS / MQTT）、`tenrein setup` / `node invite` / `whoami` / 统一 AI Harness Skill | ✅ 已完成 |
 | M6（v0.5+）| 远程启动 harness、结构化协议适配器（ACP/Agent SDK）、浏览器扩展 | ⏳ 规划中 |
 
 ## Build / 构建

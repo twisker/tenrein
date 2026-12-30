@@ -503,21 +503,27 @@ trn show <gui-id> --save-screenshot window.png
 
 > **可选视觉模型兜底（默认关闭）**：当无障碍树无法识别状态时，可在 `[gui]` 段配置 `vision_enable = true` 及 OpenAI 兼容接口，按窗口频率限流（默认 ≥ 60 秒/次）分类。
 
-### 桌面 GUI 控制端与手机网页控制端
+### 桌面 GUI 控制端、最小化到托盘与手机桌面小组件
 
-同一套零外部依赖的内嵌界面自适应桌面双栏与手机单栏布局：
+界面采用 **Hallmark Wayfind** 交通调度牌设计语言（高对比度 2px 实线方框、等宽等距数字、支持「日间 / 夜间」双色系，无浮夸渐变与圆角卡片），同一套零外部依赖的内嵌界面自适应桌面双栏与手机单栏布局：
 
-1. **桌面独立窗口（`tenrein desktop`）**：
+1. **桌面独立窗口与系统托盘（`tenrein desktop`）**：
    ```sh
-   trn desktop
+   trn desktop              # 启动桌面窗口 + 系统托盘（支持一键「最小化到托盘」）
+   trn desktop --tray-only  # 启动时直接最小化驻留系统托盘，不弹窗
    ```
-   在 `127.0.0.1` 随机端口启动多节点聚合服务（带 256 位随机令牌），并自动以独立 App 窗口打开（Chrome/Edge/Brave `--app` 模式，或默认浏览器），左侧为多节点实例列表，右侧为常驻实时屏幕/截图与快捷操作面板。
-2. **手机网页扫码控制（`tenrein web`）**：
+   - 在 `127.0.0.1` 随机端口启动多节点聚合服务（带 256 位随机令牌），以独立 App 窗口打开；
+   - **最小化到系统托盘**（macOS 原生菜单栏 `tenrein-tray`，执行 `make helper` 或 `make tray` 编译；Windows 内置原生 `NotifyIcon` 无需额外依赖）：点击顶栏「最小化到托盘」或直接关闭窗口后，进程继续驻留系统托盘，菜单里**只显示每个 Harness 的「红绿灯 + Harness 名称」**，点击任意一项即刻弹出窗口并直达该 Harness 的控制面板。
+2. **手机网页控制与桌面红绿灯小组件（`tenrein web`）**：
    ```sh
    trn web [--port 7435]
    ```
-   仅监听 EasyTier 虚拟网卡与 localhost，在终端打印二维码与令牌链接，手机同网扫码即用（可直接在手机上完成场景 S2 与 S7）。
-3. **节点 mTLS 直出 `/ui`**：持有客户端证书的设备可直接访问 `https://<node-easytier-ip>:7433/ui`。
+   - 仅监听 EasyTier 虚拟网卡与 localhost，在终端同时输出控制台链接与极简小组件链接，手机同网扫码即用。
+   - **手机桌面红绿灯小组件（点击对应红绿灯直接跳转该 Harness 控制界面）**：
+     - **极简红绿灯条 PWA（`/widget`）**：只用最小空间平铺全部 Harness 的红绿灯方块与名称，支持 iOS/Android 浏览器「添加到主屏幕」，点任意红绿灯直达 `/ui#inst=<id>`；
+     - **iOS 主屏原生小组件（Scriptable）**：在手机网页顶栏点击「手机小组件」→ 一键复制已自动填入本机地址与令牌的 `/widget/scriptable.js` 脚本，粘贴进免费 App **Scriptable** 即可在 iPhone 桌面放置小/中号红绿灯小组件，点击任意单个红绿灯直达对应 Harness；
+     - **Android 桌面小组件（KWGT / HTTP Widget）**：直接订阅 `GET /api/widget` 轻量 JSON（每条已包含 `light`、`label` 与直达深链 `url`）。
+3. **节点 mTLS 直出 `/ui` 与 `/widget`**：持有客户端证书的设备可直接访问 `https://<node-easytier-ip>:7433/ui` 或 `/widget`。
 
 ### 硬件红绿灯接口（ESP32 / Home Assistant / MQTT / WebSocket）
 

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="TenRein compact mobile traffic-light widget for one-tap jump to any AI harness.">
+<meta name="theme-color" content="#1e222e">
+<link rel="manifest" href="/widget/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<title>TenRein Lights</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Wayfind (deal 2/3, seed tenrein-multi-machine-coding-harness-06c1·b9e9361b·2026-12-30·r0) · redesign: full
+ * nav: none (compact widget) · signature: minimal traffic-light signal strip · states: loading, empty, error, full · wayfind: night
+ * axes: dark/mono/cool · posture: committed · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: R, kept 44px touch height in compact tile grid */
+
+:root {
+  color-scheme: dark;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --dur-micro: 120ms;
+  --color-paper: oklch(15% 0.012 262);
+  --color-paper-2: oklch(20% 0.013 262);
+  --color-ink: oklch(96% 0.005 250);
+  --color-muted: oklch(68% 0.012 254);
+  --color-rule: oklch(32% 0.014 262);
+  --color-accent: oklch(62% 0.2 264);
+  --color-accent-2: oklch(81% 0.16 82);
+  --color-focus: oklch(66% 0.2 264);
+  --color-sig-green: oklch(64% 0.17 150);
+  --color-sig-amber: oklch(81% 0.16 82);
+  --color-sig-orange: oklch(70% 0.17 52);
+  --color-sig-red: oklch(60% 0.2 27);
+  --color-sig-blue: oklch(62% 0.2 264);
+  --color-sig-off: oklch(52% 0.014 256);
+  --font-body: "Chivo Mono", "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; margin: 0; padding: 0; }
+html { scrollbar-color: var(--color-muted) var(--color-paper); }
+::selection { background: var(--color-accent-2); color: var(--color-paper); }
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  padding: var(--space-xs);
+}
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+.strip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2xs) var(--space-xs) var(--space-xs);
+  border-bottom: 2px solid var(--color-rule);
+  margin-bottom: var(--space-xs);
+  font-size: var(--text-xs);
+}
+.strip-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-weight: 800;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.strip-meta {
+  color: var(--color-accent-2);
+  font-weight: 800;
+}
+
+.lights-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: var(--space-xs);
+}
+.light-tile {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-sm);
+  border: 2px solid var(--color-rule);
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+  text-decoration: none;
+  font-size: var(--text-xs);
+  font-weight: 800;
+  transition: border-color var(--dur-micro) steps(1), background-color var(--dur-micro) steps(1);
+}
+.light-tile:hover { border-color: var(--color-ink); }
+.light-tile:active { transform: translateY(1px); }
+.light-tile.needs { border-color: var(--color-sig-amber); }
+.light-tile.quota { border-color: var(--color-sig-red); }
+.light-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.sig {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.sig.green { background: var(--color-sig-green); }
+.sig.yellow { background: var(--color-sig-amber); }
+.sig.orange { background: var(--color-sig-orange); }
+.sig.red { background: var(--color-sig-red); }
+.sig.blue { background: var(--color-sig-blue); }
+.sig.off { border: 2px dashed var(--color-sig-off); }
+.sig.blink { animation: blink-step 1s steps(2, start) infinite; }
+@keyframes blink-step { to { opacity: 0.25; } }
+
+.empty {
+  padding: var(--space-md) var(--space-xs);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+<header class="strip-head">
+  <a class="strip-brand" href="/ui">TenRein</a>
+  <span class="strip-meta" id="aggCount">--</span>
+</header>
+<main class="lights-grid" id="grid" aria-label="Harness traffic lights">
+  <div class="empty">Loading…</div>
+</main>
+<script>
+function esc(s) { return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function refresh() {
+  try {
+    const r = await fetch('/api/widget');
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    const agg = data.aggregate || {};
+    document.getElementById('aggCount').textContent = `${agg.needs_me || 0} / ${agg.total || 0}`;
+    const items = data.items || [];
+    const grid = document.getElementById('grid');
+    if (!items.length) {
+      grid.innerHTML = '<div class="empty">No active harnesses</div>';
+      return;
+    }
+    grid.innerHTML = items.map(it => {
+      let cls = 'light-tile';
+      if (it.light === 'red') cls += ' quota';
+      else if (it.light === 'yellow' || it.light === 'orange') cls += ' needs';
+      const sigCls = `sig ${it.light || 'off'}${it.blink ? ' blink' : ''}`;
+      return `<a class="${cls}" href="${esc(it.url)}"><span class="${sigCls}" aria-hidden="true"></span><span class="light-name">${esc(it.label)}</span></a>`;
+    }).join('');
+  } catch (e) {
+    document.getElementById('grid').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+  }
+}
+refresh();
+setInterval(refresh, 2500);
+</script>
+</body>
+</html>

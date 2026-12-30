@@ -496,21 +496,27 @@ trn show <gui-id> --save-screenshot window.png
 
 > **Optional Vision-Model Fallback (off by default)**: configure `[gui] vision_enable = true` and an OpenAI-compatible vision endpoint to classify screenshots when accessibility text is `UNKNOWN` (rate-limited per window, default ≥ 60s).
 
-### Desktop GUI Console & Mobile Web Console
+### Desktop Console, Minimize-to-Tray & Mobile Home-Screen Widget
 
-The embedded zero-dependency console adapts automatically between a two-pane desktop layout and a mobile card layout:
+Built with the **Hallmark Wayfind** transit-dispatch aesthetic (crisp 2px square ink borders, tabular-nums status counters, Platform daylight + Night colourway toggle, zero rounded-card AI slop):
 
-1. **Standalone Desktop Window (`tenrein desktop`)**:
+1. **Standalone Desktop Console & System Tray (`tenrein desktop`)**:
    ```sh
-   trn desktop
+   trn desktop              # Opens desktop console + native system tray
+   trn desktop --tray-only  # Starts minimized directly in the system tray
    ```
-   Starts a local loopback multi-node server with a 256-bit random token and launches a standalone chromeless app window (Chrome/Edge/Brave `--app` mode, or your default browser).
-2. **Mobile QR-Code Web Console (`tenrein web`)**:
+   - Starts a local loopback multi-node server with a 256-bit random token and launches a standalone chromeless app window.
+   - **Minimize to System Tray** (native macOS `NSStatusBar` menu-bar helper `tenrein-tray` built via `make helper` / `make tray`; native Windows `NotifyIcon` built-in with zero extra deps): click **Tray** or close the window to keep TenRein quietly in the tray. The tray menu shows **ONLY each harness's traffic light + Harness name**; clicking any item re-opens the desktop window jumped straight to that harness (`#inst=<id>`).
+2. **Mobile Web Console & Home-Screen Traffic-Light Widget (`tenrein web`)**:
    ```sh
    trn web [--port 7435]
    ```
-   Binds only the EasyTier virtual NIC and localhost, printing a terminal QR code and URL to complete S2 / S7 right from your phone.
-3. **Direct Node `/ui`**: mTLS-authenticated devices can visit `https://<node-easytier-ip>:7433/ui` directly.
+   - Binds only the EasyTier virtual NIC and localhost, printing a terminal QR code plus both console and widget URLs.
+   - **Mobile Home-Screen Traffic-Light Widget (tap any light to jump straight to that harness)**:
+     - **Compact Light Strip PWA (`/widget`)**: Ultra-dense square traffic-light grid (`Add to Home Screen` on iOS/Android); tapping any tile jumps directly to `/ui#inst=<id>`.
+     - **Native iOS Home-Screen Widget (Scriptable)**: Tap **Widget** in the top bar → 1-tap copy of `/widget/scriptable.js` (pre-filled with your URL & token) and paste into **Scriptable** for a native Small/Medium iPhone Home Screen widget where every individual light deep-links directly to its harness.
+     - **Android Home-Screen Widget (KWGT / HTTP Widget)**: Poll `GET /api/widget` for ultra-lightweight JSON containing each item's `light`, `label`, and deep-link `url`.
+3. **Direct Node `/ui` & `/widget`**: mTLS-authenticated devices can visit `https://<node-easytier-ip>:7433/ui` or `/widget` directly.
 
 ### Hardware Traffic Lights (ESP32 / Home Assistant / MQTT / WebSocket)
 
