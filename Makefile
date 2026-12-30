@@ -6,13 +6,21 @@ LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/interna
 
 export CGO_ENABLED=0
 
-.PHONY: all build test vet fmt lint cross clean run-node
+.PHONY: all build helper test vet fmt lint cross clean run-node
 
 all: fmt vet test build
 
 build:
 	go build -trimpath -ldflags '$(LDFLAGS)' -o bin/$(BINARY) ./cmd/tenrein
 	ln -sf $(BINARY) bin/trn
+
+# Build platform-native tenrein-gui-helper (macOS Swift / Linux Go).
+helper:
+	@if [ "$$(uname -s)" = "Darwin" ]; then \
+		swiftc -O helpers/macos/main.swift -o bin/tenrein-gui-helper; \
+	else \
+		go build -trimpath -o bin/tenrein-gui-helper ./helpers/linux; \
+	fi
 
 test:
 	go test ./...

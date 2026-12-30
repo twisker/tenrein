@@ -20,6 +20,7 @@ import (
 
 	"github.com/twisker/tenrein/internal/account"
 	"github.com/twisker/tenrein/internal/config"
+	"github.com/twisker/tenrein/internal/gui"
 	"github.com/twisker/tenrein/internal/localipc"
 	"github.com/twisker/tenrein/internal/notify"
 	"github.com/twisker/tenrein/internal/paths"
@@ -44,6 +45,8 @@ type inst struct {
 	tmuxTarget   string // non-empty for tmux-attached panes (FR-ADP-05)
 	dshBaseURL   string // non-empty for DeepSeek Harness local API (FR-ADP-04)
 	dshSessionID string
+	guiWin       *gui.Window // non-empty for GUI windows (FR-GUI-*)
+	guiAXText    string
 	lastEvent    time.Time
 	stoppedAt    time.Time
 	actMu        sync.Mutex // serialises actions (FR-ACT-10)
@@ -60,11 +63,12 @@ type Node struct {
 	info  proto.NodeInfo
 	mesh  *meshState
 
-	mu       sync.Mutex
-	insts    map[string]*inst
-	watching map[string]bool
-	pending  map[string][]proto.HookEvent // hooks that arrived before the host hello
-	subs     map[chan proto.InstanceEvent]struct{}
+	mu        sync.Mutex
+	guiHelper *gui.Client
+	insts     map[string]*inst
+	watching  map[string]bool
+	pending   map[string][]proto.HookEvent // hooks that arrived before the host hello
+	subs      map[chan proto.InstanceEvent]struct{}
 }
 
 // New creates a node using the default paths.
@@ -141,6 +145,7 @@ func (n *Node) Run(ctx context.Context) error {
 	go n.discoverLoop(ctx)
 	go n.tmuxLoop(ctx)
 	go n.dshLoop(ctx)
+	go n.guiLoop(ctx)
 	go n.sweepLoop(ctx)
 	go func() {
 		t := time.NewTicker(500 * time.Millisecond)
@@ -406,9 +411,9 @@ func (n *Node) sweepLoop(ctx context.Context) {
 			switch {
 			case in.State.Status == state.Stopped && now.Sub(in.stoppedAt) > stoppedRetention:
 				drop = append(drop, id)
-			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && now.Sub(in.lastEvent) > hookOnlyIdleLimit:
+			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && in.guiWin == nil && now.Sub(in.lastEvent) > hookOnlyIdleLimit:
 				drop = append(drop, id)
-			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && in.PID > 1 && !processAlive(in.PID) && in.State.Status != state.Stopped:
+			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && in.guiWin == nil && in.PID > 1 && !processAlive(in.PID) && in.State.Status != state.Stopped:
 				stale = append(stale, id)
 			case stallDur > 0 && in.State.Status == state.Running && !in.lastEvent.IsZero() && now.Sub(in.lastEvent) >= stallDur:
 				stalled = append(stalled, id)

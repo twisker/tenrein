@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
@@ -82,6 +83,7 @@ func instanceCmds() []*cobra.Command {
 	}
 
 	var lines int
+	var saveShot string
 	show := &cobra.Command{
 		Use:   "show <id>",
 		Short: "Show an instance: metadata, state and current screen",
@@ -117,22 +119,39 @@ func instanceCmds() []*cobra.Command {
 				fmt.Printf("  summary:  %s\n", in.State.Summary)
 			}
 			if snap != nil {
-				w := snap.Cols
-				if tw, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && tw < w {
-					w = tw
+				if snap.ImageBase64 != "" {
+					if saveShot != "" {
+						if imgBytes, err := base64.StdEncoding.DecodeString(snap.ImageBase64); err == nil {
+							if err := os.WriteFile(saveShot, imgBytes, 0o600); err == nil {
+								fmt.Printf("  screenshot saved: %s (%dx%d)\n", saveShot, snap.Cols, snap.Rows)
+							}
+						}
+					} else {
+						fmt.Printf("  screenshot: available (%dx%d %s; pass --save-screenshot out.png or view in web UI)\n", snap.Cols, snap.Rows, snap.ImageMIME)
+					}
 				}
-				bar := strings.Repeat("─", max(10, w))
-				fmt.Println(bar)
-				for _, l := range snap.Lines {
-					fmt.Println(l)
+				if snap.Screen != "" || len(snap.Lines) > 0 {
+					w := snap.Cols
+					if w <= 0 {
+						w = 80
+					}
+					if tw, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && tw < w {
+						w = tw
+					}
+					bar := strings.Repeat("─", max(10, w))
+					fmt.Println(bar)
+					for _, l := range snap.Lines {
+						fmt.Println(l)
+					}
+					fmt.Println(snap.Screen)
+					fmt.Println(bar)
 				}
-				fmt.Println(snap.Screen)
-				fmt.Println(bar)
 			}
 			return nil
 		},
 	}
 	show.Flags().IntVarP(&lines, "lines", "n", 0, "also print N scrollback lines")
+	show.Flags().StringVar(&saveShot, "save-screenshot", "", "save GUI window screenshot to a PNG file")
 
 	var noSubmit, force bool
 	send := &cobra.Command{

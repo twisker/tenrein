@@ -74,6 +74,9 @@ func (n *Node) Snapshot(ctx context.Context, in *inst, lines int, styled bool) (
 		}
 		return snap, nil
 	}
+	if in.guiWin != nil {
+		return n.guiSnapshot(ctx, in)
+	}
 	if in.sock == "" {
 		return nil, proto.Errf(proto.CodeUnsupported, "instance %s has no live screen (attach level %s)", in.ID, in.AttachLevel)
 	}

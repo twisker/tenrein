@@ -12,6 +12,7 @@ import (
 
 	"github.com/twisker/tenrein/internal/client"
 	"github.com/twisker/tenrein/internal/config"
+	"github.com/twisker/tenrein/internal/gui"
 	"github.com/twisker/tenrein/internal/hook"
 	"github.com/twisker/tenrein/internal/netx"
 	"github.com/twisker/tenrein/internal/paths"
@@ -293,6 +294,26 @@ func doctorCmd() *cobra.Command {
 				}
 				installed := strings.Contains(string(data), hook.Marker) || strings.Contains(string(data), `"--harness", "codex"`)
 				add("hooks "+h, installed, in.Target())
+			}
+			// GUI helper & OS permissions check (FR-GUI-06).
+			if hbin, herr := gui.FindHelper(cfg.GUI.HelperPath); herr == nil {
+				hc := gui.NewClient(hbin)
+				ctx, cancel := ctxTimeout()
+				perms, perr := hc.Permissions(ctx)
+				cancel()
+				_ = hc.Close()
+				if perr == nil && perms != nil {
+					ok := perms.Accessibility && perms.ScreenRecording
+					detail := fmt.Sprintf("%s (ax=%v, screen=%v)", hbin, perms.Accessibility, perms.ScreenRecording)
+					if len(perms.Notes) > 0 {
+						detail += "; " + strings.Join(perms.Notes, " ")
+					}
+					add("gui helper", ok, detail)
+				} else {
+					add("gui helper", false, fmt.Sprintf("%s: %v", hbin, perr))
+				}
+			} else {
+				add("gui helper", false, "not installed (optional, for GUI harnesses: `make helper`); "+strings.Join(gui.DefaultPermissionNotes(), " "))
 			}
 
 			if jsonOut {
