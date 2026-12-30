@@ -27,13 +27,16 @@ var indexHTML []byte
 var widgetHTML []byte
 
 const iconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-<rect width="64" height="64" fill="#1e222e"/>
-<rect x="4" y="4" width="56" height="56" fill="none" stroke="#f0f2f5" stroke-width="4"/>
-<rect x="12" y="12" width="14" height="14" fill="#eab308"/>
-<rect x="30" y="15" width="22" height="6" fill="#f0f2f5"/>
-<rect x="12" y="30" width="14" height="14" fill="#22c55e"/>
-<rect x="30" y="33" width="22" height="6" fill="#f0f2f5"/>
-<rect x="12" y="48" width="40" height="5" fill="#3b5bdb"/>
+<defs>
+  <radialGradient id="r" cx="35%" cy="30%" r="65%"><stop offset="0%" stop-color="#fca5a5"/><stop offset="48%" stop-color="#ef4444"/><stop offset="100%" stop-color="#991b1b"/></radialGradient>
+  <radialGradient id="y" cx="35%" cy="30%" r="65%"><stop offset="0%" stop-color="#fef08a"/><stop offset="48%" stop-color="#eab308"/><stop offset="100%" stop-color="#854d0e"/></radialGradient>
+  <radialGradient id="g" cx="35%" cy="30%" r="65%"><stop offset="0%" stop-color="#86efac"/><stop offset="48%" stop-color="#22c55e"/><stop offset="100%" stop-color="#166534"/></radialGradient>
+</defs>
+<rect width="64" height="64" rx="14" fill="#151822"/>
+<rect x="18" y="6" width="28" height="52" rx="14" fill="#232838" stroke="#64748b" stroke-width="2.5"/>
+<circle cx="32" cy="18" r="6.8" fill="url(#r)"/>
+<circle cx="32" cy="32" r="6.8" fill="url(#y)"/>
+<circle cx="32" cy="46" r="6.8" fill="url(#g)"/>
 </svg>`
 
 // Options configures optional desktop-tray and lifecycle hooks on the web UI server.
@@ -251,20 +254,47 @@ func requestOrigin(r *http.Request) string {
 }
 
 func renderScriptableJS(origin, token string) string {
-	return fmt.Sprintf(`// TenRein (十驾) — iOS Scriptable Home Screen Traffic-Light Widget
-// Paste into Scriptable app, then add a Small or Medium Scriptable widget to your Home Screen.
-// Tap any individual traffic light to open TenRein directly at that harness!
+	return fmt.Sprintf(`// TenRein (十驾) — iOS Scriptable Lights-Only Home Screen Widget
+// Displays ONLY 3D circular traffic-light lamps (zero text clutter).
+// Tap ANY individual lamp to open TenRein directly at that harness!
 const BASE = %q;
 const TOKEN = %q;
 
-const COLORS = {
-  green:  new Color("#22c55e"),
-  yellow: new Color("#eab308"),
-  orange: new Color("#f97316"),
-  red:    new Color("#ef4444"),
-  blue:   new Color("#3b82f6"),
-  off:    new Color("#64748b"),
+const PALETTE = {
+  green:  { outer: "#15803d", mid: "#22c55e", hi: "#bbf7d0" },
+  yellow: { outer: "#a16207", mid: "#eab308", hi: "#fef9c3" },
+  orange: { outer: "#c2410c", mid: "#f97316", hi: "#ffedd5" },
+  red:    { outer: "#991b1b", mid: "#ef4444", hi: "#fecaca" },
+  blue:   { outer: "#1d4ed8", mid: "#3b82f6", hi: "#dbeafe" },
+  off:    { outer: "#1e2330", mid: "#333b4d", hi: "#64748b" },
 };
+
+function drawLamp(light, size) {
+  const dc = new DrawContext();
+  dc.size = new Size(size, size);
+  dc.opaque = false;
+  dc.respectScreenScale = true;
+  const p = PALETTE[light] || PALETTE.off;
+
+  // Recessed anodized socket ring
+  dc.setFillColor(new Color("#10131b"));
+  dc.fillEllipse(new Rect(1, 1, size - 2, size - 2));
+  dc.setStrokeColor(new Color("#3b4358"));
+  dc.setLineWidth(1.5);
+  dc.strokeEllipse(new Rect(1.5, 1.5, size - 3, size - 3));
+
+  // Outer rim + lit glass dome + specular highlight
+  const pad = size * 0.14;
+  dc.setFillColor(new Color(p.outer));
+  dc.fillEllipse(new Rect(pad, pad, size - pad * 2, size - pad * 2));
+  const m = pad + size * 0.05;
+  dc.setFillColor(new Color(p.mid));
+  dc.fillEllipse(new Rect(m, m - 0.5, size - m * 2, size - m * 2));
+  const hi = size * 0.22;
+  dc.setFillColor(new Color(p.hi, 0.85));
+  dc.fillEllipse(new Rect(size * 0.28, size * 0.24, hi, hi * 0.72));
+  return dc.getImage();
+}
 
 async function fetchLights() {
   const req = new Request(BASE + "/api/widget");
@@ -275,62 +305,54 @@ async function fetchLights() {
 
 async function createWidget() {
   const w = new ListWidget();
-  w.backgroundColor = new Color("#191d28");
-  w.setPadding(10, 12, 10, 12);
+  w.backgroundColor = new Color("#171b26");
+  w.setPadding(12, 12, 12, 12);
   w.url = TOKEN ? (BASE + "/?token=" + encodeURIComponent(TOKEN)) : (BASE + "/ui");
 
-  let data;
+  let items = [];
   try {
-    data = await fetchLights();
-  } catch (e) {
-    const t = w.addText("TenRein offline");
-    t.textColor = new Color("#94a3b8");
-    t.font = Font.mediumMonospacedSystemFont(12);
-    return w;
-  }
+    const data = await fetchLights();
+    items = data.items || [];
+  } catch (_) {}
 
-  const head = w.addStack();
-  head.layoutHorizontally();
-  head.centerAlignContent();
-  const title = head.addText("TenRein");
-  title.textColor = new Color("#f0f2f5");
-  title.font = Font.boldMonospacedSystemFont(12);
-  head.addSpacer();
-  const agg = data.aggregate || {};
-  const cnt = head.addText((agg.needs_me || 0) + "/" + (agg.total || 0));
-  cnt.textColor = (agg.needs_me || 0) > 0 ? new Color("#eab308") : new Color("#94a3b8");
-  cnt.font = Font.boldMonospacedSystemFont(12);
-  w.addSpacer(6);
-
-  const items = (data.items || []).slice(0, config.widgetFamily === "small" ? 4 : 6);
   if (!items.length) {
-    const empty = w.addText("No active harnesses");
-    empty.textColor = new Color("#94a3b8");
-    empty.font = Font.regularMonospacedSystemFont(11);
+    const row = w.addStack();
+    row.layoutHorizontally();
+    row.addSpacer();
+    const img = row.addImage(drawLamp("off", 46));
+    img.imageSize = new Size(46, 46);
+    row.addSpacer();
     return w;
   }
-  for (const it of items) {
+
+  const isSmall = config.widgetFamily === "small";
+  const cols = isSmall ? 2 : 5;
+  const lampSize = isSmall ? 50 : 44;
+  const shown = items.slice(0, isSmall ? 4 : 10);
+
+  w.addSpacer();
+  for (let i = 0; i < shown.length; i += cols) {
     const row = w.addStack();
     row.layoutHorizontally();
     row.centerAlignContent();
-    row.spacing = 6;
-    row.url = it.url; // Direct deep link to this harness!
-    const dot = row.addText("■");
-    dot.textColor = COLORS[it.light] || COLORS.off;
-    dot.font = Font.boldMonospacedSystemFont(12);
-    const lbl = row.addText(it.label);
-    lbl.textColor = new Color("#f0f2f5");
-    lbl.font = Font.mediumMonospacedSystemFont(11);
-    lbl.lineLimit = 1;
+    row.spacing = isSmall ? 14 : 12;
     row.addSpacer();
-    w.addSpacer(3);
+    for (const it of shown.slice(i, i + cols)) {
+      const cell = row.addStack();
+      cell.url = it.url; // Tap this lamp -> jump directly to this harness!
+      const img = cell.addImage(drawLamp(it.light, lampSize));
+      img.imageSize = new Size(lampSize, lampSize);
+    }
+    row.addSpacer();
+    if (i + cols < shown.length) w.addSpacer(10);
   }
+  w.addSpacer();
   return w;
 }
 
 const widget = await createWidget();
 if (config.runsInWidget) Script.setWidget(widget);
-else await widget.presentSmall();
+else await widget.presentMedium();
 Script.complete();
 `, origin, token)
 }

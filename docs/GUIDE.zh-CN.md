@@ -519,10 +519,10 @@ trn show <gui-id> --save-screenshot window.png
    trn web [--port 7435]
    ```
    - 仅监听 EasyTier 虚拟网卡与 localhost，在终端同时输出控制台链接与极简小组件链接，手机同网扫码即用。
-   - **手机桌面红绿灯小组件（点击对应红绿灯直接跳转该 Harness 控制界面）**：
-     - **极简红绿灯条 PWA（`/widget`）**：只用最小空间平铺全部 Harness 的红绿灯方块与名称，支持 iOS/Android 浏览器「添加到主屏幕」，点任意红绿灯直达 `/ui#inst=<id>`；
-     - **iOS 主屏原生小组件（Scriptable）**：在手机网页顶栏点击「手机小组件」→ 一键复制已自动填入本机地址与令牌的 `/widget/scriptable.js` 脚本，粘贴进免费 App **Scriptable** 即可在 iPhone 桌面放置小/中号红绿灯小组件，点击任意单个红绿灯直达对应 Harness；
-     - **Android 桌面小组件（KWGT / HTTP Widget）**：直接订阅 `GET /api/widget` 轻量 JSON（每条已包含 `light`、`label` 与直达深链 `url`）。
+   - **手机桌面纯红绿灯小组件（只显示立体红绿灯，不占文字空间；点击任意一盏灯直达该 Harness 控制界面）**：
+     - **纯红绿灯条 PWA（`/widget`）**：凹槽灯座里只排列发光立体红绿灯珠，支持 iOS/Android 浏览器「添加到主屏幕」，点任意一盏灯直达 `/ui#inst=<id>`；
+     - **iOS 主屏原生小组件（Scriptable）**：在手机网页顶栏点击「手机小组件」→ 一键复制 `/widget/scriptable.js`，粘贴进免费 App **Scriptable** 即可在 iPhone 桌面放置纯立体红绿灯小组件，点击任意单个灯直达对应 Harness；
+     - **Android 桌面小组件（KWGT / HTTP Widget）**：直接订阅 `GET /api/widget` 轻量 JSON（每条已包含 `light` 与直达深链 `url`）。
 3. **节点 mTLS 直出 `/ui` 与 `/widget`**：持有客户端证书的设备可直接访问 `https://<node-easytier-ip>:7433/ui` 或 `/widget`。
 
 ### 硬件红绿灯接口（ESP32 / Home Assistant / MQTT / WebSocket）

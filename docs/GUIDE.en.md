@@ -512,10 +512,10 @@ Built with the **Hallmark Wayfind** transit-dispatch aesthetic (crisp 2px square
    trn web [--port 7435]
    ```
    - Binds only the EasyTier virtual NIC and localhost, printing a terminal QR code plus both console and widget URLs.
-   - **Mobile Home-Screen Traffic-Light Widget (tap any light to jump straight to that harness)**:
-     - **Compact Light Strip PWA (`/widget`)**: Ultra-dense square traffic-light grid (`Add to Home Screen` on iOS/Android); tapping any tile jumps directly to `/ui#inst=<id>`.
-     - **Native iOS Home-Screen Widget (Scriptable)**: Tap **Widget** in the top bar → 1-tap copy of `/widget/scriptable.js` (pre-filled with your URL & token) and paste into **Scriptable** for a native Small/Medium iPhone Home Screen widget where every individual light deep-links directly to its harness.
-     - **Android Home-Screen Widget (KWGT / HTTP Widget)**: Poll `GET /api/widget` for ultra-lightweight JSON containing each item's `light`, `label`, and deep-link `url`.
+   - **Mobile Lights-Only Home-Screen Widget (pure 3D circular traffic lights, zero text clutter; tap any lamp to jump straight to that harness)**:
+     - **Lights-Only Signal Bar PWA (`/widget`)**: Pure illuminated 3D glass traffic-light lamps in recessed sockets (`Add to Home Screen` on iOS/Android); tapping any lamp jumps directly to `/ui#inst=<id>`.
+     - **Native iOS Home-Screen Widget (Scriptable)**: Tap **Widget** in the top bar → 1-tap copy of `/widget/scriptable.js` and paste into **Scriptable** for a native lights-only iPhone Home Screen widget where every individual lamp deep-links directly to its harness.
+     - **Android Home-Screen Widget (KWGT / HTTP Widget)**: Poll `GET /api/widget` for ultra-lightweight JSON containing each item's `light` and deep-link `url`.
 3. **Direct Node `/ui` & `/widget`**: mTLS-authenticated devices can visit `https://<node-easytier-ip>:7433/ui` or `/widget` directly.
 
 ### Hardware Traffic Lights (ESP32 / Home Assistant / MQTT / WebSocket)

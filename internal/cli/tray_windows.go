@@ -8,8 +8,8 @@ import (
 )
 
 // startSystemTray launches a hidden native Windows System.Windows.Forms.NotifyIcon
-// showing ONLY traffic-light indicators + Harness names. Clicking any item opens
-// `trn desktop` jumped directly to that harness.
+// showing ONLY 3D circular traffic-light lamps + Harness names. Clicking any item
+// opens `trn desktop` jumped directly to that harness.
 func startSystemTray(baseURL, token string) (*exec.Cmd, bool) {
 	ps, err := exec.LookPath("powershell")
 	if err != nil {
@@ -22,28 +22,42 @@ $base = %q
 $tok = %q
 $hdr = @{ Authorization = "Bearer $tok" }
 
-function New-LightIcon([string]$light) {
-  $bmp = New-Object System.Drawing.Bitmap 16,16
+function New-LampBitmap([string]$light, [int]$sz) {
+  $bmp = New-Object System.Drawing.Bitmap $sz,$sz
   $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $col = switch ($light) {
+  $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+  $g.Clear([System.Drawing.Color]::Transparent)
+  $outer = switch ($light) {
+    'green'  { [System.Drawing.Color]::FromArgb(21,128,61) }
+    'yellow' { [System.Drawing.Color]::FromArgb(161,98,7) }
+    'orange' { [System.Drawing.Color]::FromArgb(194,65,12) }
+    'red'    { [System.Drawing.Color]::FromArgb(153,27,27) }
+    'blue'   { [System.Drawing.Color]::FromArgb(29,78,216) }
+    default  { [System.Drawing.Color]::FromArgb(40,46,58) }
+  }
+  $mid = switch ($light) {
     'green'  { [System.Drawing.Color]::FromArgb(34,197,94) }
     'yellow' { [System.Drawing.Color]::FromArgb(234,179,8) }
     'orange' { [System.Drawing.Color]::FromArgb(249,115,22) }
     'red'    { [System.Drawing.Color]::FromArgb(239,68,68) }
     'blue'   { [System.Drawing.Color]::FromArgb(59,130,246) }
-    default  { [System.Drawing.Color]::FromArgb(100,116,139) }
+    default  { [System.Drawing.Color]::FromArgb(78,86,102) }
   }
-  $g.Clear([System.Drawing.Color]::Transparent)
-  $brush = New-Object System.Drawing.SolidBrush $col
-  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(25,29,40)), 2
-  $g.FillRectangle($brush, 2, 2, 12, 12)
-  $g.DrawRectangle($pen, 2, 2, 12, 12)
+  $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(24,28,38))), 0, 0, $sz-1, $sz-1)
+  $g.FillEllipse((New-Object System.Drawing.SolidBrush $outer), 2, 2, $sz-5, $sz-5)
+  $g.FillEllipse((New-Object System.Drawing.SolidBrush $mid), 3, 2, $sz-7, $sz-7)
+  $g.FillEllipse((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(190,255,255,255))), 4, 3, [int]($sz*0.28), [int]($sz*0.18))
   $g.Dispose()
+  return $bmp
+}
+
+function New-LampIcon([string]$light) {
+  $bmp = New-LampBitmap $light 16
   return [System.Drawing.Icon]::FromHandle($bmp.GetHicon())
 }
 
 $ni = New-Object System.Windows.Forms.NotifyIcon
-$ni.Icon = New-LightIcon 'off'
+$ni.Icon = New-LampIcon 'off'
 $ni.Text = 'TenRein'
 $ni.Visible = $true
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
@@ -52,15 +66,14 @@ $ni.ContextMenuStrip = $menu
 $refresh = {
   try {
     $data = Invoke-RestMethod -Uri "$base/api/widget" -Headers $hdr -TimeoutSec 2
-    $ni.Icon = New-LightIcon $data.aggregate.light
+    $ni.Icon = New-LampIcon $data.aggregate.light
     $menu.Items.Clear()
     if (-not $data.items -or $data.items.Count -eq 0) {
       $empty = $menu.Items.Add('No active harnesses')
       $empty.Enabled = $false
     } else {
       foreach ($it in $data.items) {
-        $dot = switch ($it.light) { 'green'{'[G]'} 'yellow'{'[Y]'} 'orange'{'[O]'} 'red'{'[R]'} 'blue'{'[B]'} default{'[-]'} }
-        $mi = $menu.Items.Add("$dot $($it.label)")
+        $mi = $menu.Items.Add($it.label, (New-LampBitmap $it.light 16))
         $mi.Tag = $it.id
         $mi.Add_Click({
           param($s,$e)
