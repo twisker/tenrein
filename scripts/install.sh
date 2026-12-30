@@ -51,6 +51,7 @@ esac
 
 ASSET="tenrein-${OS}-${ARCH}"
 HELPER_ASSET="tenrein-gui-helper-${OS}-${ARCH}"
+TRAY_ASSET="tenrein-tray-${OS}-${ARCH}"
 if [ "$VERSION" = "latest" ]; then
   BASE_URL="https://github.com/${REPO}/releases/latest/download"
 else
@@ -71,6 +72,7 @@ if ! curl -fsSL "$URL" -o "${TMP}/tenrein"; then
     (cd "${TMP}/src" && CGO_ENABLED=0 go build -trimpath -o "${TMP}/tenrein" ./cmd/tenrein)
     if [ "$OS" = "darwin" ] && command -v swiftc >/dev/null 2>&1; then
       swiftc -O "${TMP}/src/helpers/macos/main.swift" -o "${TMP}/tenrein-gui-helper" 2>/dev/null || true
+      swiftc -O -framework AppKit "${TMP}/src/helpers/macos/tray.swift" -o "${TMP}/tenrein-tray" 2>/dev/null || true
     elif [ "$OS" = "linux" ]; then
       (cd "${TMP}/src" && CGO_ENABLED=0 go build -trimpath -o "${TMP}/tenrein-gui-helper" ./helpers/linux) 2>/dev/null || true
     fi
@@ -96,18 +98,25 @@ else
       echo "Checksum verified."
     fi
   fi
-  # Optional companion GUI helper from the same release (non-fatal if absent).
+  # Optional companion GUI & tray helpers from the same release (non-fatal if absent).
   curl -fsSL "${BASE_URL}/${HELPER_ASSET}" -o "${TMP}/tenrein-gui-helper" 2>/dev/null || true
+  if [ "$OS" = "darwin" ]; then
+    curl -fsSL "${BASE_URL}/${TRAY_ASSET}" -o "${TMP}/tenrein-tray" 2>/dev/null || true
+  fi
 fi
 
 mkdir -p "$INSTALL_DIR"
 chmod 0755 "${TMP}/tenrein"
 mv "${TMP}/tenrein" "${INSTALL_DIR}/tenrein"
 ln -sf "${INSTALL_DIR}/tenrein" "${INSTALL_DIR}/trn"
+if [ -f "${TMP}/tenrein-tray" ]; then
+  chmod 0755 "${TMP}/tenrein-tray"
+  mv "${TMP}/tenrein-tray" "${INSTALL_DIR}/tenrein-tray"
+fi
 if [ -f "${TMP}/tenrein-gui-helper" ]; then
   chmod 0755 "${TMP}/tenrein-gui-helper"
   mv "${TMP}/tenrein-gui-helper" "${INSTALL_DIR}/tenrein-gui-helper"
-  echo "Installed tenrein, trn, and tenrein-gui-helper to ${INSTALL_DIR}"
+  echo "Installed tenrein, trn, and companion helpers to ${INSTALL_DIR}"
 else
   echo "Installed tenrein and trn to ${INSTALL_DIR}"
 fi

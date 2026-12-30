@@ -498,7 +498,7 @@ trn show <gui-id> --save-screenshot window.png
 
 ### Desktop Console, Minimize-to-Tray & Mobile Home-Screen Widget
 
-Built with the **Hallmark Wayfind** transit-dispatch aesthetic (crisp 2px square ink borders, tabular-nums status counters, Platform daylight + Night colourway toggle, zero rounded-card AI slop):
+Crafted in a **refined neo-skeuomorphic tactile design language** (brushed platinum light + obsidian titanium dark themes, porcelain floating windows with 1px hairline borders and soft physical shadows, recessed segmented switches, tactile ceramic keys, and **3D circular illuminated glass traffic-light lamps**):
 
 1. **Standalone Desktop Console & System Tray (`tenrein desktop`)**:
    ```sh
