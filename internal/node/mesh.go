@@ -32,10 +32,10 @@ type meshState struct {
 	rootPub     ed25519.PublicKey
 	netProv     netx.Provider
 
-	mu       sync.RWMutex
-	bundle   *pki.RosterBundle
-	bound    []string // actual bound host:port addresses
-	syncCh   chan struct{}
+	mu     sync.RWMutex
+	bundle *pki.RosterBundle
+	bound  []string // actual bound host:port addresses
+	syncCh chan struct{}
 }
 
 func (n *Node) loadMesh() {

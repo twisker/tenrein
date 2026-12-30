@@ -14,14 +14,14 @@ import (
 
 // RosterNode is an approved node in the root-signed Roster.
 type RosterNode struct {
-	ID       string   `json:"id"` // Ed25519 pubkey fingerprint
-	Name     string   `json:"name"`
-	PubKey   string   `json:"pubkey"` // base64 raw 32-byte Ed25519 pubkey
-	CertID   string   `json:"cert_id"`
-	OS       string   `json:"os,omitempty"`
-	Arch     string   `json:"arch,omitempty"`
-	Labels   []string `json:"labels,omitempty"`
-	Addrs    []string `json:"addrs,omitempty"` // initial or known addresses ("ip:port")
+	ID     string   `json:"id"` // Ed25519 pubkey fingerprint
+	Name   string   `json:"name"`
+	PubKey string   `json:"pubkey"` // base64 raw 32-byte Ed25519 pubkey
+	CertID string   `json:"cert_id"`
+	OS     string   `json:"os,omitempty"`
+	Arch   string   `json:"arch,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	Addrs  []string `json:"addrs,omitempty"` // initial or known addresses ("ip:port")
 }
 
 // Roster is the root-signed membership and revocation list (FR-SEC-04, §10.1).

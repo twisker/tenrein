@@ -56,13 +56,13 @@ func RootKeyFile() string { return filepath.Join(KeysDir(), "root.key.json") }
 func RootCertFile() string {
 	return filepath.Join(KeysDir(), "root.crt")
 }
-func NodeKeyFile() string     { return filepath.Join(KeysDir(), "node.key") }
-func NodeCertFile() string    { return filepath.Join(KeysDir(), "node.crt") }
-func DeviceKeyFile() string   { return filepath.Join(KeysDir(), "device.key") }
-func DeviceCertFile() string  { return filepath.Join(KeysDir(), "device.crt") }
-func IssuedCertsDir() string  { return filepath.Join(KeysDir(), "issued") }
-func RosterFile() string      { return filepath.Join(Root(), "roster.json") }
-func NetConfigFile() string   { return filepath.Join(Root(), "easytier.toml") }
+func NodeKeyFile() string    { return filepath.Join(KeysDir(), "node.key") }
+func NodeCertFile() string   { return filepath.Join(KeysDir(), "node.crt") }
+func DeviceKeyFile() string  { return filepath.Join(KeysDir(), "device.key") }
+func DeviceCertFile() string { return filepath.Join(KeysDir(), "device.crt") }
+func IssuedCertsDir() string { return filepath.Join(KeysDir(), "issued") }
+func RosterFile() string     { return filepath.Join(Root(), "roster.json") }
+func NetConfigFile() string  { return filepath.Join(Root(), "easytier.toml") }
 
 // HostSocket returns the socket path for a host session id.
 func HostSocket(id string) string { return filepath.Join(HostSockDir(), id+".sock") }
