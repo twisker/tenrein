@@ -1,33 +1,53 @@
-# TenRein（十驾）使用指南与教程
+# TenRein（十驾）使用指南与教程（v0.1）
 
 > **驽马十驾，功在不舍。** ——《荀子·劝学》
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-本文档介绍如何安装、配置和日常使用 TenRein（命令行短别名 `trn`）。当前覆盖 **M1 单机闭环**的全部功能；多机去中心化组网（M2）上线后会同步更新。
+本文档介绍如何安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.1（M1 单机闭环 + M2 多机去中心化）**的全部功能。
 
 ---
 
 ## 目录
 
 1. [安装与构建](#1-安装与构建)
-2. [5 分钟快速上手教程](#2-5-分钟快速上手教程)
-3. [核心概念与接入等级](#3-核心概念与接入等级)
-4. [入口替换（Shim）详解](#4-入口替换shim详解)
-5. [Hooks 集成](#5-hooks-集成)
-6. [TUI 控制台操作指南](#6-tui-控制台操作指南)
-7. [命令行参考（CLI）](#7-命令行参考cli)
-8. [通知推送配置](#8-通知推送配置)
-9. [配置文件参考（config.toml）](#9-配置文件参考configtoml)
-10. [自定义规则包（Adapter Rule Pack）](#10-自定义规则包adapter-rule-pack)
-11. [开机自启与日志运维](#11-开机自启与日志运维)
-12. [常见问题与排障](#12-常见问题与排障)
+2. [单机 5 分钟快速上手](#2-单机-5-分钟快速上手)
+3. [多机去中心化组网教程（EasyTier + mTLS）](#3-多机去中心化组网教程easytier--mtls)
+4. [安全模型：根密钥、证书权限与吊销](#4-安全模型根密钥证书权限与吊销)
+5. [换一台电脑 / 新增控制端（无状态迁移）](#5-换一台电脑--新增控制端无状态迁移)
+6. [核心概念与状态机](#6-核心概念与状态机)
+7. [入口替换（Shim）详解](#7-入口替换shim详解)
+8. [Hooks 集成](#8-hooks-集成)
+9. [TUI 控制台操作指南](#9-tui-控制台操作指南)
+10. [命令行完整参考（CLI）](#10-命令行完整参考cli)
+11. [通知推送配置](#11-通知推送配置)
+12. [配置文件参考（config.toml）](#12-配置文件参考configtoml)
+13. [自定义规则包（Adapter Rule Pack）](#13-自定义规则包adapter-rule-pack)
+14. [开机自启、排障与彻底卸载](#14-开机自启排障与彻底卸载)
 
 ---
 
 ## 1. 安装与构建
 
-目前需从源码构建，依赖 Go 1.26+（纯 Go，无需 C 编译器 / cgo）：
+### 方式 A：一行安装脚本（发布 Release 后可用）
+
+**macOS / Linux：**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh
+```
+
+**Windows（PowerShell）：**
+
+```powershell
+irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
+```
+
+脚本会同时安装 `tenrein` 与短别名 `trn`（避开 Unix 自带的 `tr`）。
+
+### 方式 B：从源码构建
+
+需要 Go 1.26+（纯 Go，不依赖 cgo / C 编译器）：
 
 ```sh
 git clone https://github.com/twisker/tenrein.git
@@ -35,19 +55,7 @@ cd tenrein
 make build
 ```
 
-构建产物位于：
-- `./bin/tenrein`
-- `./bin/trn`（指向 `tenrein` 的短别名软链接，避开 Unix 自带的 `tr`）
-
-建议将其复制到 PATH 中的目录，例如 `/usr/local/bin` 或 `~/.local/bin`：
-
-```sh
-mkdir -p ~/.local/bin
-cp bin/tenrein ~/.local/bin/tenrein
-ln -sf ~/.local/bin/tenrein ~/.local/bin/trn
-```
-
-验证安装：
+将 `./bin/tenrein` 和 `./bin/trn` 放到 PATH 目录（例如 `~/.local/bin`），然后验证：
 
 ```sh
 trn version
@@ -55,45 +63,35 @@ trn version
 
 ---
 
-## 2. 5 分钟快速上手教程
+## 2. 单机 5 分钟快速上手
+
+如果你只在一台机器上使用，无需任何密钥或组网配置：
 
 ### 第一步：启动节点守护进程
 
-你可以先在前台试跑：
-
 ```sh
-tenrein node run
-```
-
-或者注册为登录自启服务（推荐，后台常驻且崩溃自动拉起）：
-
-```sh
+tenrein node run               # 前台试跑
+# 或注册登录自启服务（推荐，后台常驻且崩溃自动拉起）：
 tenrein node install-service
 ```
 
-- **macOS**：安装到 `~/Library/LaunchAgents/dev.tenrein.node.plist`
-- **Linux**：安装到 `~/.config/systemd/user/tenrein-node.service`
-- **Windows**：注册为当前用户的登录计划任务（`TenRein Node`）
+- **macOS**：`~/Library/LaunchAgents/dev.tenrein.node.plist`
+- **Linux**：`~/.config/systemd/user/tenrein-node.service`
+- **Windows**：当前用户登录计划任务 `TenRein Node`（不装 Windows Service，以免处于 Session 0 看不到用户终端）
 
 ### 第二步：安装入口替换（Shim）
-
-把你日常使用的 CLI harness 交给 TenRein 托管，例如 Claude Code 和 Codex：
 
 ```sh
 tenrein shim install claude codex
 ```
 
-打开一个新的终端窗口（或重新 `source ~/.zshrc` / `~/.bashrc`），检查是否生效：
+重开一个终端窗口（或 `source ~/.zshrc` / `~/.bashrc`），验证：
 
 ```sh
 tenrein shim doctor
 ```
 
-看到 `✓` 且 `resolves to` 指向 `~/.tenrein/bin/...`，即表示生效。
-
 ### 第三步（推荐）：安装 Hooks
-
-屏幕规则能识别大部分状态，配合各工具原生的 Hooks 可以做到毫秒级、零误判的状态识别：
 
 ```sh
 tenrein hook install claude
@@ -101,40 +99,173 @@ tenrein hook install codex
 tenrein hook install gemini
 ```
 
-> 安装前会自动将原配置备份到 `~/.tenrein/backups/`，随时可用 `tenrein hook uninstall <harness>` 完整还原。
+> 修改原配置前会自动备份到 `~/.tenrein/backups/`，可用 `tenrein hook uninstall <harness>` 一键还原。
 
-### 第四步：照常启动你的 AI 工具
+### 第四步：照常启动并操控
 
-像平时一样，在任意项目目录里运行：
-
-```sh
-cd ~/work/my-project
-claude
-```
-
-你不会感觉到任何使用习惯上的变化——终端透传、颜色、按键、窗口缩放、Ctrl-C 和退出码都与直接运行一致。如果某次是非交互管道调用（例如 `claude -p "..."`），TenRein 会自动直通放行，不创建 PTY。
-
-### 第五步：打开控制台查看和操控
-
-在另一个终端里打开交互式 TUI：
+照常在任意项目目录下运行 `claude` 或 `codex`，然后在另一个终端打开控制台：
 
 ```sh
-trn tui
-```
-
-或者用非交互命令（支持 `--json`，方便写脚本）：
-
-```sh
-trn ls                           # 列出所有实例（需要人工介入的排最前）
-trn show claude@my-project       # 查看详情与当前屏幕内容
-trn approve claude@my-project    # 批准当前等待确认的权限请求
-trn send claude@my-project "先跑一下单测"   # 向实例发消息
-trn attach claude@my-project     # 实时接入终端，按 Ctrl-] 退出接入
+trn tui                                   # 交互式控制台
+trn ls                                    # 列表（需要你处理的排最前）
+trn show claude@my-project                # 查看详情和实时屏幕
+trn approve claude@my-project             # 批准待确认权限
+trn send claude@my-project "先跑一下单测"   # 发送指令
+trn attach claude@my-project              # 实时接入终端，按 Ctrl-] 退出
 ```
 
 ---
 
-## 3. 核心概念与接入等级
+## 3. 多机去中心化组网教程（EasyTier + mTLS）
+
+TenRein **不需要中心服务器**：每台机器运行自己的 `tenrein node`，彼此通过 **EasyTier** 虚拟内网 P2P 互联（打洞失败时自动走公共或自建中继），所有控制流量强制使用 **TLS 1.3 双向认证（mTLS）**，且控制端口 `7433/tcp` **只监听 EasyTier 虚拟网卡和 localhost，绝不暴露公网网卡**。
+
+假设你有：
+- **主控电脑（Laptop）**：持有离线根密钥，用于日常打开 `trn tui`；
+- **节点 A（macOS）**、**节点 B（Windows）**、**节点 C（Linux 云服务器）**：跑 AI harness 的机器。
+
+### 步骤 1：配置 EasyTier 虚拟内网
+
+在主控电脑上生成一组虚拟网络配置：
+
+```sh
+tenrein net init
+```
+
+输出会生成 `~/.tenrein/easytier.toml` 以及其他机器的加入命令，例如：
+
+```sh
+tenrein net init --name "tenrein-a1b2c3d4" --secret "<32位随机密钥>"
+```
+
+在所有节点和主控电脑上安装并启动 `easytier-core -c ~/.tenrein/easytier.toml`（详见 `net init` 打印的平台启动指引），然后检查连通性：
+
+```sh
+tenrein net status
+```
+
+能看到本机虚拟 IP（如 `10.144.144.2`）以及各 peer 的连接方式（`p2p` / `relay`）和延迟，即表示虚拟内网就绪。
+
+> 如果在纯局域网或自定义组网环境下使用，也可在 `config.toml` 中设置 `[network] provider = "manual"` 并指定 `listen_addrs`。
+
+### 步骤 2：在主控电脑初始化根密钥（信任根）
+
+```sh
+tenrein key init
+```
+
+它会交互式提示输入保护口令，并完成三件事：
+1. 生成 Ed25519 根密钥，使用 scrypt + AES-256-GCM 加密保存到 `~/.tenrein/keys/root.key.json`；
+2. 生成初始签名名册 `~/.tenrein/roster.json`（v1）；
+3. 为本机签发一张 `admin` 控制端设备证书（`device.key` / `device.crt`）。
+
+强烈建议立即导出根密钥离线备份：
+
+```sh
+tenrein key export -o ~/tenrein-root-backup.json
+```
+
+### 步骤 3：将各台机器加入名册（配对）
+
+在 **节点 A** 上执行：
+
+```sh
+tenrein node join --name mac-a
+```
+
+终端会同时显示一个 **二维码** 和一条 **一次性配对码**（`TRN1-...`），并等待主控批准。
+
+在 **主控电脑** 上复制执行提示的批准命令：
+
+```sh
+tenrein node approve TRN1-...
+```
+
+主控解锁根密钥后会：
+- 为节点 A 签发节点证书（`node.crt`）；
+- 把节点 A 写入名册、递增版本号并重新签名；
+- 自动把证书和最新名册下发给等待中的 `node join` 进程，并同步给集群中已有的其他节点。
+
+> **离线配对兜底**：如果执行 `approve` 时暂时连不上节点 A（或加上 `--offline`），`approve` 会输出一段 `TRNACK1-...` 响应码，在节点 A 执行 `tenrein node join --complete TRNACK1-...` 即可完成入网。
+
+### 步骤 4：启动各节点并统一控制
+
+在节点 A / B / C 上启动（或重启）守护进程：
+
+```sh
+tenrein node install-service   # 或 tenrein node run
+```
+
+回到主控电脑验证：
+
+```sh
+tenrein node list              # 查看所有节点在线状态（ONLINE / NODE_OFFLINE）
+tenrein ls                     # 一屏聚合所有节点的全部 harness 实例
+tenrein tui                    # 多节点实时 TUI 控制台
+```
+
+之后无论用 `trn approve node-b/codex@proj-x`、`trn send` 还是 `trn attach`，都会自动通过 mTLS 路由到目标节点；即使控制端关机，各节点仍照常工作并直接推送通知。
+
+---
+
+## 4. 安全模型：根密钥、证书权限与吊销
+
+### 最小权限签发设备证书
+
+可以按设备用途签发不同权限范围（scopes）和节点限制的证书：
+
+可用 scopes：`read`、`input`、`approve`、`interrupt`、`account`、`handoff`、`spawn`、`admin`。
+
+```sh
+# 签发一张只能查看和批准、且只能访问 mac-a 与 win-b、有效期 90 天的证书
+tenrein cert issue ipad-mini \
+  --scopes read,approve \
+  --nodes mac-a,win-b \
+  --ttl 90d \
+  --out ~/transfer/ipad-mini/
+```
+
+查看已签发的所有证书：
+
+```sh
+tenrein cert list
+```
+
+### 立即吊销丢失设备的证书
+
+如果某台控制端设备丢失：
+
+```sh
+tenrein cert revoke <cert-id>
+```
+
+该命令会把证书 ID 写入名册的吊销名单、递增版本号并用根密钥签名，然后立即推送到所有在线节点（节点之间也会自动 gossip 同步）。**被吊销的证书在 mTLS 握手阶段会被立即拒绝**；名册版本号单调递增，节点会拒绝任何低版本的回滚攻击。
+
+### 移除退役节点
+
+```sh
+tenrein node remove <node-id-or-name>
+```
+
+会从名册删除该节点、同时吊销其节点证书并推送全网。
+
+---
+
+## 5. 换一台电脑 / 新增控制端（无状态迁移）
+
+控制端不存业务状态。出差换一台新笔记本（场景 S6）只需：
+
+1. 在持有根密钥的设备上签发新证书（或在新机器 `tenrein key import` 根密钥备份后用 `tenrein cert issue --install`）：
+   ```sh
+   tenrein cert issue travel-laptop --scopes read,input,approve,interrupt --out /tmp/travel/
+   ```
+2. 将生成的 `device.key`、`device.crt`、`root.crt` 复制到新电脑的 `~/.tenrein/keys/`（若有 `roster.json` 也可一并放到 `~/.tenrein/`；**不复制也能自动从任意一个在线节点拉取完整名册**）。
+3. 让新电脑加入同一个 EasyTier 网络（`tenrein net init --name ... --secret ...`）。
+4. 运行 `trn node list` 或 `trn tui`——新电脑会自动连上所有节点，全部实例状态完整呈现。
+
+---
+
+## 6. 核心概念与状态机
 
 ### 状态与红绿灯
 
@@ -144,326 +275,217 @@ trn attach claude@my-project     # 实时接入终端，按 Ctrl-] 退出接入
 | `WAITING_INPUT` | 🟡 | 等待人工回答或确认方案 | 是 |
 | `BLOCKED_QUOTA` | 🔴（闪烁）| 额度耗尽或触发限流 | 是 |
 | `ERROR` | 🔴 | 发生错误 | 是 |
-| `STALLED` | 🟠 | 长时间无输出（疑似卡住）| 可选 |
+| `STALLED` | 🟠 | 运行中超过 `stall_minutes` 无任何输出或事件（恢复输出后自动回到 `RUNNING`）| 可选 |
 | `RUNNING` | 🟢 | 正在工作 | 否 |
 | `IDLE_DONE` | 🔵 | 本轮完成，等待新任务 | 可选 |
-| `STOPPED` | ⚫ | 进程已退出（异常退出码默认推送）| 仅异常时 |
+| `STOPPED` | ⚫ | 进程已退出（非零退出码默认推送）| 仅异常时 |
 | `UNKNOWN` | ⚪ | 信号不足 | 否 |
-| `NODE_OFFLINE` | ⚪（虚线）| 所在节点离线 | 可选 |
+| `NODE_OFFLINE` | ⚪（虚线）| 所在节点离线，恢复在线后自动重连 | — |
 
 ### 信号融合优先级
 
-同一实例可能同时有多种状态来源，TenRein 按以下优先级融合：
+`hook`（最高） > `api` > `log` > `screen`（800ms 去抖） > `timer`（卡住检测） > `process`
 
-`hook`（最高） > `api` > `log` > `screen`（屏幕规则，带 800ms 去抖） > `process`
-
-高优先级信号生效后有 2 秒保护窗口，避免滞后的屏幕帧把状态冲掉；窗口过后，屏幕变化仍能反映本地手动操作。
+高优先级信号生效后有 2 秒保护窗口，防止滞后的屏幕帧误覆盖；窗口内到来的低优先级变化会暂存并在窗口结束后自动生效。
 
 ### 接入等级（`LVL` 列）
 
 - **B（Host 托管）**：经由入口替换启动，支持查看屏幕、批准/拒绝、发消息、中断、实时接入终端。
-- **C（仅 Hooks / 只读）**：未走入口替换但触发了 hooks 的历史或管道实例，支持查看状态与摘要，不支持输入操作。
+- **C（仅 Hooks / 只读）**：未走入口替换但触发了 hooks 的实例，仅支持查看状态与摘要。
 
 ---
 
-## 4. 入口替换（Shim）详解
-
-入口替换会在 `~/.tenrein/bin/`（Windows 为 `%APPDATA%\tenrein\bin\`）下创建指向 `tenrein` 的同名入口，并将该目录前置到 `PATH`。
+## 7. 入口替换（Shim）详解
 
 ```sh
-tenrein shim install claude codex agy gemini   # 安装
+tenrein shim install claude codex agy gemini   # 安装入口替换并前置 PATH
 tenrein shim list                              # 查看已安装列表
-tenrein shim doctor                            # 诊断 PATH 顺序与哈希校验
+tenrein shim doctor                            # 诊断 PATH 顺序、递归检测与二进制哈希校验
 tenrein shim uninstall codex                   # 卸载单个
 tenrein shim uninstall                         # 卸载全部并自动还原 PATH
 ```
 
-### 安全与兜底机制
-
-- **防死循环**：通过环境变量 `TENREIN_SHIM_ACTIVE` 和 `TENREIN_SHIM_USED` 防止真实程序内部的包装脚本再次命中 shim。
-- **一键临时禁用**：设置 `TENREIN_DISABLE=1` 运行命令，直接透传执行真实程序：
-  ```sh
-  TENREIN_DISABLE=1 claude
-  ```
-- **出错不碍事**：PTY 初始化或本地 socket 失败时，自动退回直接 `exec` 真实程序，仅在 `~/.tenrein/logs/host.log` 记录警告。
-- **Windows 特别说明**：Windows 搜索顺序是“系统 PATH 优先于用户 PATH”。若真实程序装在系统 PATH 下，`shim install` 会自动在 PowerShell Profile 中注入函数兜底，并提示 CMD 下的处理方式。
+- **临时绕过**：`TENREIN_DISABLE=1 claude` 直接运行真实程序。
+- **非交互放行**：管道或脚本调用（如 `claude -p "..."`）不创建 PTY，保持精确的 stdin/stdout 语义。
+- **出错不碍事**：任何 PTY 或 IPC 异常都自动退回直接运行真实程序，仅在 `~/.tenrein/logs/host.log` 记录警告。
+- **Windows**：自动检测真实程序是否位于系统 PATH，如是则在 PowerShell Profile 写入兜底函数并给出 CMD 指引。
 
 ---
 
-## 5. Hooks 集成
+## 8. Hooks 集成
 
-| Harness | 修改的配置文件 | 安装命令 | 卸载命令 |
+| Harness | 配置文件 | 安装 | 卸载 |
 |---|---|---|---|
 | Claude Code | `$CLAUDE_CONFIG_DIR/settings.json`（默认 `~/.claude/settings.json`）| `tenrein hook install claude` | `tenrein hook uninstall claude` |
 | Codex CLI | `$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）| `tenrein hook install codex` | `tenrein hook uninstall codex` |
 | Gemini CLI | `~/.gemini/settings.json` | `tenrein hook install gemini` | `tenrein hook uninstall gemini` |
 
-注意事项：
-- 如果 Codex 的 `config.toml` 里原本已经手动配置了其他 `notify`，TenRein 会拒绝覆盖并提示你手动串联。
-- `tenrein hook --harness <h>` 由 harness 自动调用，不会向 stdout 输出任何内容，也不会以非零退出码打断 harness。
-
 ---
 
-## 6. TUI 控制台操作指南
+## 9. TUI 控制台操作指南
 
-运行 `tenrein tui`（或 `trn tui`）。界面语言自动跟随系统环境，也可以显式指定：
-
-```sh
-trn tui --lang zh
-trn tui --lang en
-```
-
-### 界面布局
-
-- **左侧**：按节点 / 项目 / harness 分组的实例树，默认把 **需要人工处理（黄灯/红灯）** 的实例排在最上方。
-- **右侧**：当前选中实例的详细状态、来源、目录与 Git 分支、最新摘要以及实时屏幕快照。
-- **底部**：快捷键提示、输入框或操作反馈。
-
-### 快捷键一览
+运行 `trn tui`（可指定 `--lang zh` 或 `--lang en`）。启动时并行连接所有节点，先连上的节点 2 秒内立即展示，离线节点显示为 `◌ <节点名> NODE_OFFLINE` 并自动重连。
 
 | 按键 | 功能 | 说明 |
 |---|---|---|
 | `↑` / `k`、`↓` / `j` | 切换选中实例 | — |
-| `a` | 批准（Approve）| 携带当前状态版本号，防止并发重复批准 |
-| `d` | 拒绝（Deny）| 同上 |
+| `a` / `d` | 批准 / 拒绝 | 携带状态版本号防止并发重复审批 |
 | `i` | 输入消息 | 底部弹出输入框，`Enter` 发送，`Esc` 取消 |
-| `c` | 继续（Continue）| 发送规则包定义的“继续”指令 |
-| `x` | 中断（Interrupt）| 危险操作，需要按 `y` 二次确认 |
-| `t` / `Enter` | 实时接入终端 | 全屏接管 PTY，按 **`Ctrl-]`** 退出接入并返回 TUI |
-| `/` | 过滤 | 按名称、状态或 ID 实时过滤 |
-| `v` | 切换视图 | 循环切换：全部（按节点）→ 只看需要我的 → 按项目 → 按 harness |
-| `?` | 显示帮助 | 在底部状态栏展示完整快捷键 |
-| `q` / `Ctrl-C` | 退出 TUI | 退出控制端不会影响任何正在运行的 harness |
-
-> 快捷键 `s`（换号）和 `h`（交接）将在 v0.2 版本开放。
+| `c` | 继续 | 发送规则包定义的“继续”指令 |
+| `x` | 中断 | 需按 `y` 二次确认 |
+| `t` / `Enter` | 实时接入终端 | 支持跨机器 mTLS 实时终端；按 **`Ctrl-]`** 退出接入 |
+| `/` | 过滤 | 按节点/项目/harness/状态/ID 实时过滤 |
+| `v` | 切换视图 | 全部（按节点）→ 只看需要我的 → 按项目 → 按 harness |
+| `?` | 帮助 | 底部显示快捷键提示 |
+| `q` / `Ctrl-C` | 退出 TUI | 不影响任何运行中的 harness |
 
 ---
 
-## 7. 命令行参考（CLI）
+## 10. 命令行完整参考（CLI）
 
-所有查询与操作命令均支持全局 `--json` 参数，便于与 `jq` 或自动化脚本结合。
-
-### 实例 ID 模糊匹配
-
-所有 `<id>` 参数支持以下任意写法：
-- 完整 ID 或唯一前缀：`a1b2c3d4` 或 `a1b2`
-- 完整展示名：`mac/codex@proj-x`
-- 简写：`codex@proj-x` 或 `proj-x`
-
-当匹配到多个实例但只有一个处于运行中时，自动命中运行中的那个；否则报错并列出候选项。
-
-### 常用命令
+所有命令支持 `--json`。实例 `<id>` 支持跨节点模糊匹配（如 `node-b/codex@proj-x`、`codex@proj-x` 或 ID 前缀）。
 
 ```sh
-# 列出所有实例
-trn ls [--json]
+# 密钥与证书
+trn key init [--no-passphrase] [--passphrase <p>] [--force]
+trn key export [-o backup.json]
+trn key import <backup.json> [--force]
+trn cert issue <device> --scopes read,approve [--nodes A,B] [--ttl 90d] [--out dir] [--install]
+trn cert list
+trn cert revoke <cert-id>
 
-# 查看详情与当前屏幕，-n 同时附带最近 N 行滚动缓冲
-trn show <id> [-n 50] [--json]
+# 虚拟内网
+trn net init [--name <net>] [--secret <sec>] [--peer <uri>...] [--ipv4 <ip>]
+trn net status
 
-# 向实例发送文本（默认附带回车；--no-submit 只打字不回车）
-trn send <id> "请修复刚才的测试失败" [--no-submit] [--force]
+# 节点管理
+trn node run [-v]
+trn node install-service | uninstall-service
+trn node join [--name <n>] [--port 7434] [--complete <TRNACK1-...>]
+trn node approve <TRN1-...> [--addr <ip:port>] [--offline]
+trn node list
+trn node remove <id|name>
 
-# 批准 / 拒绝待确认请求（--rev 用于并发乐观锁）
+# 实例查看与操控（自动跨节点路由）
+trn ls
+trn show <id> [-n 50]
+trn send <id> <text...> [--no-submit] [--force]
 trn approve <id> [--rev <n>] [--force]
 trn deny <id> [--rev <n>] [--force]
-
-# 发送继续指令
 trn continue <id> [--force]
-
-# 中断实例（默认提示确认，脚本中加 -y）
 trn interrupt <id> [-y]
-
-# 实时接入终端（--read-only 只看不可写；按 Ctrl-] 退出）
 trn attach <id> [--read-only]
+trn watch
+trn history <id> [-n 50]
+trn audit [--node <name>] [-n 50]
 
-# 实时监听所有状态变化流
-trn watch [--json]
-
-# 查看某个实例的状态变更历史（默认保留 7 天）
-trn history <id> [-n 50] [--json]
-
-# 查看节点只追加审计日志
-trn audit [-n 50] [--json]
-
-# 全方位体检
-trn doctor [--json]
-
-# 查看节点或托管进程日志
+# 入口替换、Hooks、规则包、通知与运维
+trn shim install <harness...> | uninstall [harness...] | list | doctor
+trn hook install <harness> | uninstall <harness>
+trn adapter list | test <pack> <file|-> | reload
+trn notify add <bark|ntfy|feishu|wecom|telegram|webhook> ... | list | remove <name> | test
+trn doctor
 trn logs [-f] [--which node|host]
+trn uninstall [--purge]
+trn version
 ```
 
-**退出码约定**：
-- `0`：成功
-- `1`：一般错误（参数错误、未找到、拒绝等）
-- `2`：本地节点守护进程未运行
-- `3`：待审批项已被其他控制端处理（`already handled`）
+**退出码**：`0` 成功 · `1` 一般错误 · `2` 节点未运行/不可达 · `3` 待审批项已被他人处理（`already handled`）。
 
 ---
 
-## 8. 通知推送配置
+## 11. 通知推送配置
 
-通知由 **节点守护进程直接发出**，即使关闭了 TUI 或控制端离线，仍会准时推送。
-
-### 添加渠道
+通知由 **每个节点直接发送**，不依赖控制端在线：
 
 ```sh
-# Bark (iOS)
 trn notify add bark --name iphone --url "https://api.day.app/<YOUR_KEY>"
-
-# ntfy
 trn notify add ntfy --name phone --url "https://ntfy.sh/<YOUR_TOPIC>" [--token "<TOKEN>"]
-
-# 飞书自定义机器人（支持签名校验）
 trn notify add feishu --name work --url "https://open.feishu.cn/open-apis/bot/v2/hook/<ID>" --secret "<SECRET>"
-
-# 企业微信机器人
 trn notify add wecom --name corp --url "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<KEY>"
-
-# Telegram Bot
 trn notify add telegram --name tg --token "<BOT_TOKEN>" --chat-id "<CHAT_ID>"
-
-# 通用 Webhook（POST JSON）
 trn notify add webhook --name custom --url "https://example.com/hook" [--token "<BEARER>"]
+
+trn notify list
+trn notify test
 ```
 
-### 管理与测试
-
-```sh
-trn notify list              # 查看已配置渠道与触发策略
-trn notify remove <name>     # 移除渠道
-trn notify test              # 通过运行中的节点发送测试推送
-```
-
-> 修改渠道配置后，请重启 `tenrein node` 使其生效。
+> 添加或修改渠道后重启 `tenrein node` 生效。
 
 ---
 
-## 9. 配置文件参考（config.toml）
+## 12. 配置文件参考（config.toml）
 
-配置文件位置：
-- macOS / Linux：`~/.tenrein/config.toml`
-- Windows：`%APPDATA%\tenrein\config.toml`
-- 环境变量 `TENREIN_HOME` 可覆盖根目录（适合开发或测试隔离）。
-
-完整配置示例：
+位置：`~/.tenrein/config.toml`（Windows：`%APPDATA%\tenrein\config.toml`；可用 `TENREIN_HOME` 覆盖）。
 
 ```toml
 [node]
-name = "macbook"          # 节点展示名，默认取主机名
-stall_minutes = 10        # 卡住检测阈值（分钟）
-history_days = 7          # SQLite 状态历史保留天数
+name = "mac-a"
+stall_minutes = 10            # RUNNING 状态无活动 N 分钟后标记为 STALLED（0 关闭）
+history_days = 7
 
 [host]
-scrollback = 5000         # 虚拟终端滚动缓冲行数
-busy_policy = "queue"     # 本地 500ms 内正在打字时远程输入的策略：queue（排队）| reject（拒绝）
+scrollback = 5000
+busy_policy = "queue"         # queue | reject
+
+[network]
+provider = "easytier"         # easytier | manual
+port = 7433                   # mTLS 控制端口（仅绑定虚拟网卡与 localhost）
+network_name = "tenrein-xxxx"
+network_secret = "..."
+peers = ["tcp://public.easytier.cn:11010"]
+subnet = "10.144.144.0/24"
+# listen_addrs = ["192.168.1.10"]      # 可选：manual 模式或局域网直连时指定内网 IP
+# remote_nodes = ["192.168.1.20:7433"] # 可选：辅助控制端发现节点
 
 [notify]
 on = ["WAITING_APPROVAL", "WAITING_INPUT", "BLOCKED_QUOTA", "ERROR", "STOPPED"]
-throttle_minutes = 5      # 同一实例同一状态 N 分钟内最多推一次
-quiet_hours = "23:00-08:00"  # 免打扰时段（支持跨午夜），留空关闭
-include_summary = false   # 推送正文是否附带屏幕摘要（默认关闭以防泄露敏感代码）
-muted = []                # 静音的实例 ID 列表
-
-[[notify.channels]]
-name = "iphone"
-type = "bark"
-url = "https://api.day.app/your-key"
+throttle_minutes = 5
+quiet_hours = "23:00-08:00"
+include_summary = false       # 默认不附带代码摘要以防推送泄露
+muted = []
 
 [ui]
-lang = "auto"             # auto | zh | en
+lang = "auto"                 # auto | zh | en
 ```
 
 ---
 
-## 10. 自定义规则包（Adapter Rule Pack）
+## 13. 自定义规则包（Adapter Rule Pack）
 
-TenRein 内置了 `claude`、`codex`、`gemini`、`agy` 和 `generic` 规则包。你可以在 `~/.tenrein/adapters/` 下放置 `.yaml` 文件来新增 harness 或覆盖内置规则。
+内置规则包：`claude`、`codex`、`gemini`、`agy`、`generic`。将自定义 `.yaml` 放到 `~/.tenrein/adapters/` 即可新增 harness 或覆盖内置规则：
 
 ```sh
-trn adapter list                              # 列出所有已加载规则包
-trn adapter test claude sample_screen.txt     # 用样例屏幕文本调试匹配结果
-cat screen.txt | trn adapter test codex -     # 从标准输入测试
-trn adapter reload                            # 热重载运行中节点的规则包
+trn adapter list
+trn adapter test claude sample.txt
+trn adapter reload
 ```
 
-规则包示例（`~/.tenrein/adapters/mytool.yaml`）：
-
-```yaml
-id: mytool
-name: My AI CLI
-kind: cli
-detect:
-  shim_names: [mytool]
-  process_names: [mytool, mytool.exe]
-screen:
-  debounce_ms: 800
-  summary_ignore:
-    - '^\s*─+\s*$'
-screen_rules:
-  - state: WAITING_APPROVAL
-    tail: 20                 # 仅检查最后 20 行非空内容
-    any: ['Allow command\?', '\[y/N\]']
-  - state: BLOCKED_QUOTA
-    tail: 20
-    any: ['(?i)rate limit', '\b429\b']
-    extract:
-      reset_at: '(?i)try again in (?P<v>[^.\n]+)'
-  - state: RUNNING
-    tail: 15
-    any: ['(?i)esc to interrupt']
-actions:
-  approve: { keys: ["y", "Enter"] }
-  deny: { keys: ["n", "Enter"] }
-  continue: { text: "continue", submit: true }
-  interrupt: { keys: ["Ctrl-C"] }
-```
+规则包字段包括 `detect`（命令名）、`hooks`（事件映射）、`screen`（去抖毫秒、摘要忽略正则）、`screen_rules`（按顺序匹配 `any`/`all`/`none`/`tail` 和 `extract`）、`actions`（按键与文本序列）、`resume`、`account`、`handoff`。
 
 ---
 
-## 11. 开机自启与日志运维
+## 14. 开机自启、排障与彻底卸载
+
+### 一键体检
 
 ```sh
-# 注册 / 卸载开机自启服务
-trn node install-service
-trn node uninstall-service
-
-# 查看滚动日志
-trn logs -f                  # 节点日志 (~/.tenrein/logs/node.log)
-trn logs --which host -f     # 托管进程日志 (~/.tenrein/logs/host.log)
+trn doctor
 ```
 
-数据目录 `~/.tenrein/` 结构：
-- `config.toml`：用户配置
-- `adapters/`：用户自定义规则包
-- `bin/`：shim 入口目录
-- `run/node.sock` & `run/h/*.sock`：本地通信 socket（仅当前用户可读写）
-- `state.db`：SQLite 状态历史与实例快照
-- `audit.jsonl`：只追加审计日志
-- `backups/`：安装 hooks 前的原始配置文件备份
-- `logs/`：运行日志
+一次性检查版本、配置、本地节点、PKI 密钥/证书、名册、EasyTier 网络、规则包、所有 shim 与 hooks 状态。
 
----
+### 常见问题
 
-## 12. 常见问题与排障
+- **`node is not running`**：执行 `trn node run` 或 `trn node install-service`。
+- **装了 shim 但看不到实例**：运行 `tenrein shim doctor` 确认 PATH 顺序并重开终端。
+- **多机节点显示 `NODE_OFFLINE`**：在两侧运行 `tenrein net status` 确认 EasyTier 在线且互相能 ping 通虚拟 IP；确认目标节点已执行 `tenrein node join` 并重启过 `tenrein node`。
+- **实时接入怎么退出**：按 **`Ctrl-]`**。
+- **忘记了是否授权给某台设备**：`tenrein cert list` 查看，`tenrein cert revoke <id>` 立即吊销。
 
-**Q1：`trn ls` 提示 `node is not running`**
-说明节点守护进程还没启动。执行 `trn node run`（前台）或 `trn node install-service`（后台自启）。
+### 彻底卸载
 
-**Q2：装完 shim 后启动 `claude`，`trn ls` 里看不到实例**
-运行 `tenrein shim doctor` 检查：
-- 若提示 PATH 命中了真实程序而非 shim，请重开终端或确认 `~/.tenrein/bin` 排在 nvm / volta / Homebrew 目录之前。
-- 若是用管道或非交互脚本启动的（如 `claude -p ...`），shim 会按设计直接放行，只通过 hooks 登记为只读实例。
-
-**Q3：远程 `approve` 报 `local user is typing`**
-为了避免远程按键和你本机键盘撞车，本地 500ms 内有按键时远程输入默认排队最多 5 秒（或被拒绝）。如需强行发送，加 `--force`。
-
-**Q4：实时接入终端后怎么退出？**
-按 **`Ctrl-]`**（同时按 Control 和右中括号 `]`），即可安全脱离接入并恢复原终端界面，harness 继续在后台运行。
-
-**Q5：怎么彻底关闭 TenRein 的接入？**
 ```sh
-tenrein shim uninstall
-tenrein hook uninstall claude   # 对安装过的每个 harness 执行
-tenrein node uninstall-service
+tenrein uninstall           # 还原 PATH、移除 shim、清理 hooks、卸载自启服务（默认保留 ~/.tenrein 数据目录）
+tenrein uninstall --purge   # 同时删除 ~/.tenrein（含密钥、名册、配置、历史）
 ```

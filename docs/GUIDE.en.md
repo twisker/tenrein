@@ -1,33 +1,53 @@
-# TenRein User Guide & Tutorial
+# TenRein User Guide & Tutorial (v0.1)
 
 > **驽马十驾，功在不舍。** — *Xunzi*
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-This guide covers installing, configuring, and using TenRein (CLI alias: `trn`). It documents the current **M1 single-machine loop** and will be updated as M2 (multi-machine decentralized networking) lands.
+This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.1 (M1 single-machine loop + M2 multi-machine decentralized mesh)**.
 
 ---
 
 ## Contents
 
 1. [Install & Build](#1-install--build)
-2. [5-Minute Quickstart](#2-5-minute-quickstart)
-3. [Core Concepts & Attach Levels](#3-core-concepts--attach-levels)
-4. [Entry-Point Shims](#4-entry-point-shims)
-5. [Hooks Integration](#5-hooks-integration)
-6. [Interactive TUI Console](#6-interactive-tui-console)
-7. [CLI Reference](#7-cli-reference)
-8. [Push Notifications](#8-push-notifications)
-9. [Configuration Reference (config.toml)](#9-configuration-reference-configtoml)
-10. [Custom Adapter Rule Packs](#10-custom-adapter-rule-packs)
-11. [Login Service & Operations](#11-login-service--operations)
-12. [Troubleshooting](#12-troubleshooting)
+2. [Single-Machine 5-Minute Quickstart](#2-single-machine-5-minute-quickstart)
+3. [Multi-Machine Decentralized Setup (EasyTier + mTLS)](#3-multi-machine-decentralized-setup-easytier--mtls)
+4. [Security: Root Key, Scoped Certs & Revocation](#4-security-root-key-scoped-certs--revocation)
+5. [Switching Laptops / Adding a New Controller](#5-switching-laptops--adding-a-new-controller)
+6. [States & Signal Fusion](#6-states--signal-fusion)
+7. [Entry-Point Shims](#7-entry-point-shims)
+8. [Hooks Integration](#8-hooks-integration)
+9. [Interactive TUI Console](#9-interactive-tui-console)
+10. [Complete CLI Reference](#10-complete-cli-reference)
+11. [Push Notifications](#11-push-notifications)
+12. [Configuration Reference (config.toml)](#12-configuration-reference-configtoml)
+13. [Custom Adapter Rule Packs](#13-custom-adapter-rule-packs)
+14. [Doctor, Troubleshooting & Uninstall](#14-doctor-troubleshooting--uninstall)
 
 ---
 
 ## 1. Install & Build
 
-Build from source with Go 1.26+ (pure Go, no cgo / C compiler required):
+### Option A: One-Line Installer (once a Release is published)
+
+**macOS / Linux:**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
+```
+
+Both `tenrein` and its short alias `trn` (avoiding Unix `tr`) are installed.
+
+### Option B: Build from Source
+
+Requires Go 1.26+ (pure Go, no cgo / C compiler):
 
 ```sh
 git clone https://github.com/twisker/tenrein.git
@@ -35,19 +55,7 @@ cd tenrein
 make build
 ```
 
-This produces:
-- `./bin/tenrein`
-- `./bin/trn` (short alias symlink, avoiding Unix `tr`)
-
-Place them on your `PATH`, e.g. `~/.local/bin` or `/usr/local/bin`:
-
-```sh
-mkdir -p ~/.local/bin
-cp bin/tenrein ~/.local/bin/tenrein
-ln -sf ~/.local/bin/tenrein ~/.local/bin/trn
-```
-
-Verify:
+Copy `./bin/tenrein` and `./bin/trn` onto your `PATH` (e.g. `~/.local/bin`), then verify:
 
 ```sh
 trn version
@@ -55,45 +63,35 @@ trn version
 
 ---
 
-## 2. 5-Minute Quickstart
+## 2. Single-Machine 5-Minute Quickstart
+
+On a single machine, no keys or networking setup is required:
 
 ### Step 1: Start the node daemon
 
-Run in the foreground to try it out:
-
 ```sh
-tenrein node run
-```
-
-Or install it as a login service (recommended — restarts automatically if it crashes):
-
-```sh
+tenrein node run               # foreground trial
+# Or install as a login service (recommended — auto-restarts on crash):
 tenrein node install-service
 ```
 
-- **macOS**: user LaunchAgent at `~/Library/LaunchAgents/dev.tenrein.node.plist`
-- **Linux**: `systemd --user` unit at `~/.config/systemd/user/tenrein-node.service`
-- **Windows**: logon Scheduled Task (`TenRein Node`) — intentionally not a Windows Service so it shares your user session
+- **macOS**: `~/Library/LaunchAgents/dev.tenrein.node.plist`
+- **Linux**: `~/.config/systemd/user/tenrein-node.service`
+- **Windows**: user logon Scheduled Task `TenRein Node` (not a Windows Service, so it stays in your interactive user session)
 
 ### Step 2: Install shims
-
-Wrap the CLI harnesses you use, such as Claude Code and Codex:
 
 ```sh
 tenrein shim install claude codex
 ```
 
-Open a new shell (or `source` your shell rc file), then verify:
+Open a new terminal (or `source` your rc file) and verify:
 
 ```sh
 tenrein shim doctor
 ```
 
-Every harness should show `✓` and resolve to `~/.tenrein/bin/...`.
-
 ### Step 3 (Recommended): Install hooks
-
-Screen rules detect most states, while native hooks give instant, exact signals:
 
 ```sh
 tenrein hook install claude
@@ -101,369 +99,388 @@ tenrein hook install codex
 tenrein hook install gemini
 ```
 
-> Original config files are backed up to `~/.tenrein/backups/` before any change. Run `tenrein hook uninstall <harness>` to revert cleanly.
+> Original configs are backed up to `~/.tenrein/backups/` before editing. Revert anytime with `tenrein hook uninstall <harness>`.
 
-### Step 4: Launch harnesses as usual
+### Step 4: Work as usual and control from anywhere
 
-Start your AI tools exactly as you always do:
-
-```sh
-cd ~/work/my-project
-claude
-```
-
-Terminal rendering, colors, resizing, `Ctrl-C`, and exit codes pass through transparently. Non-interactive invocations (pipes, scripts, `claude -p "..."`) bypass PTY creation automatically.
-
-### Step 5: Monitor and control
-
-Open the interactive console in another terminal:
+Launch `claude` or `codex` in any project as usual, then open the console:
 
 ```sh
-trn tui
-```
-
-Or use scriptable CLI commands (all support `--json`):
-
-```sh
-trn ls                           # list all instances (needs-me first)
-trn show claude@my-project       # inspect metadata + live terminal screen
-trn approve claude@my-project    # approve a pending permission prompt
-trn send claude@my-project "run unit tests next"
-trn attach claude@my-project     # live interactive terminal (Ctrl-] to detach)
+trn tui                                   # interactive TUI
+trn ls                                    # list instances (needs-me first)
+trn show claude@my-project                # inspect state + live screen
+trn approve claude@my-project             # approve pending permission prompt
+trn send claude@my-project "run unit tests"
+trn attach claude@my-project              # live PTY attach (Ctrl-] to detach)
 ```
 
 ---
 
-## 3. Core Concepts & Attach Levels
+## 3. Multi-Machine Decentralized Setup (EasyTier + mTLS)
+
+TenRein uses **no central server**: each machine runs its own `tenrein node`, connects over an **EasyTier** virtual mesh (P2P hole-punching with relay fallback), enforces **TLS 1.3 mTLS** on every RPC and WebSocket stream, and binds port `7433/tcp` **only to the EasyTier virtual interface and localhost — never to a public NIC**.
+
+Suppose you have:
+- **Controller (Laptop)**: holds the encrypted root key and runs `trn tui`;
+- **Node A (macOS)**, **Node B (Windows)**, **Node C (Linux server)**: machines running AI harnesses.
+
+### Step 1: Set up the EasyTier virtual mesh
+
+On your controller, generate EasyTier credentials and config:
+
+```sh
+tenrein net init
+```
+
+This writes `~/.tenrein/easytier.toml` and prints the exact join command for your other machines:
+
+```sh
+tenrein net init --name "tenrein-a1b2c3d4" --secret "<32-char-secret>"
+```
+
+Start `easytier-core -c ~/.tenrein/easytier.toml` on every machine (following the platform hints printed by `net init`), then verify:
+
+```sh
+tenrein net status
+```
+
+Confirm each machine has a virtual IP (e.g. `10.144.144.2`) and sees its peers (`p2p` or `relay`).
+
+> For LAN-only or custom networks without EasyTier, set `[network] provider = "manual"` and `listen_addrs` in `config.toml`.
+
+### Step 2: Initialize the Root Key on your controller
+
+```sh
+tenrein key init
+```
+
+You will be prompted for a passphrase. This creates:
+1. An Ed25519 root key encrypted with scrypt + AES-256-GCM at `~/.tenrein/keys/root.key.json`;
+2. Initial signed Roster v1 at `~/.tenrein/roster.json`;
+3. An `admin` controller certificate (`device.key` / `device.crt`) for this machine.
+
+Back up your root key offline immediately:
+
+```sh
+tenrein key export -o ~/tenrein-root-backup.json
+```
+
+### Step 3: Pair each node into the Roster
+
+On **Node A**:
+
+```sh
+tenrein node join --name mac-a
+```
+
+It displays both a **terminal QR code** and a one-time pairing string (`TRN1-...`) while waiting for approval.
+
+On your **Controller**:
+
+```sh
+tenrein node approve TRN1-...
+```
+
+After unlocking the root key, the controller signs a node X.509 certificate, increments and re-signs the Roster, delivers the certificate + roster directly to the waiting `node join` process, and pushes the updated roster to existing nodes.
+
+> **Offline pairing fallback**: if the joining node is not directly reachable during approval (or with `--offline`), `approve` prints a `TRNACK1-...` bundle. Complete pairing on the node with `tenrein node join --complete TRNACK1-...`.
+
+### Step 4: Start nodes and control the whole fleet
+
+Start or restart `tenrein node` on Node A, B, and C so mTLS activates:
+
+```sh
+tenrein node install-service   # or tenrein node run
+```
+
+From your controller:
+
+```sh
+tenrein node list              # shows ONLINE / NODE_OFFLINE for every node
+tenrein ls                     # aggregates all instances across every node
+tenrein tui                    # live multi-node TUI console
+```
+
+`trn show`, `trn approve`, `trn send`, `trn interrupt`, and `trn attach` automatically route over mTLS to whichever node hosts the instance. Shutting down your controller never interrupts harnesses or node push notifications.
+
+---
+
+## 4. Security: Root Key, Scoped Certs & Revocation
+
+### Issue Least-Privilege Controller Certificates
+
+Available scopes: `read`, `input`, `approve`, `interrupt`, `account`, `handoff`, `spawn`, `admin`.
+
+```sh
+# Read + approve only, restricted to mac-a and win-b, valid for 90 days
+tenrein cert issue ipad-mini \
+  --scopes read,approve \
+  --nodes mac-a,win-b \
+  --ttl 90d \
+  --out ~/transfer/ipad-mini/
+```
+
+List all issued certificates and their status:
+
+```sh
+tenrein cert list
+```
+
+### Immediate Certificate Revocation
+
+If a controller device is lost or compromised:
+
+```sh
+tenrein cert revoke <cert-id>
+```
+
+This appends `<cert-id>` to the Roster revocation list, bumps the Roster version, signs it with the root key, and pushes it to every online node (nodes also gossip updates automatically). Revoked certificates are **rejected immediately during the mTLS handshake**, and monotonic version numbers prevent roster rollback attacks.
+
+### Remove a Decommissioned Node
+
+```sh
+tenrein node remove <node-id-or-name>
+```
+
+Removes the node from the Roster, revokes its node certificate, and syncs the update across remaining nodes.
+
+---
+
+## 5. Switching Laptops / Adding a New Controller
+
+Controllers are completely stateless (scenario S6):
+
+1. Issue a device certificate on the machine holding the root key (or import your root backup on the new laptop with `tenrein key import` and run `tenrein cert issue --install`):
+   ```sh
+   tenrein cert issue travel-laptop --scopes read,input,approve,interrupt --out /tmp/travel/
+   ```
+2. Copy `device.key`, `device.crt`, and `root.crt` into `~/.tenrein/keys/` on the new laptop (copying `roster.json` is optional — connecting to **any** online node automatically pulls the latest full Roster).
+3. Join the same EasyTier virtual network (`tenrein net init --name ... --secret ...`).
+4. Run `trn node list` or `trn tui` — every node and live instance appears immediately.
+
+---
+
+## 6. States & Signal Fusion
 
 ### States & Traffic Lights
 
 | State | Light | Meaning | Default Push |
 |---|---|---|---|
-| `WAITING_APPROVAL` | 🟡 | Waiting for permission approval (command, file edit, etc.) | Yes |
-| `WAITING_INPUT` | 🟡 | Waiting for a user answer or plan confirmation | Yes |
-| `BLOCKED_QUOTA` | 🔴 (blink) | Usage quota or rate limit reached | Yes |
+| `WAITING_APPROVAL` | 🟡 | Waiting for permission approval | Yes |
+| `WAITING_INPUT` | 🟡 | Waiting for user input or plan confirmation | Yes |
+| `BLOCKED_QUOTA` | 🔴 (blink) | Quota or rate limit hit | Yes |
 | `ERROR` | 🔴 | Error detected | Yes |
-| `STALLED` | 🟠 | No output for a configured duration | Optional |
+| `STALLED` | 🟠 | No output/events while `RUNNING` for `stall_minutes` (resumes `RUNNING` when output returns) | Optional |
 | `RUNNING` | 🟢 | Actively working | No |
-| `IDLE_DONE` | 🔵 | Turn complete, waiting for next task | Optional |
-| `STOPPED` | ⚫ | Process exited (pushed by default on non-zero exit) | Abnormal only |
+| `IDLE_DONE` | 🔵 | Turn finished, awaiting next prompt | Optional |
+| `STOPPED` | ⚫ | Process exited (pushed on non-zero exit) | Abnormal only |
 | `UNKNOWN` | ⚪ | Insufficient signal | No |
-| `NODE_OFFLINE` | ⚪ (dashed) | Host node unreachable | Optional |
+| `NODE_OFFLINE` | ⚪ (dashed) | Node unreachable; reconnects automatically | — |
 
 ### Signal Fusion Priority
 
-Signals from multiple sources are fused in priority order:
+`hook` (highest) > `api` > `log` > `screen` (800 ms debounce) > `timer` (stall check) > `process`
 
-`hook` (highest) > `api` > `log` > `screen` (debounced, 800 ms default) > `process`
+Stronger signals hold for 2 seconds to prevent screen-frame flicker; deferred lower-priority updates apply once the hold expires unless superseded.
 
-A stronger signal wins immediately and holds for 2 seconds so lagging screen frames do not cause flicker. Lower-priority screen updates arriving during the hold window are queued and applied once the window expires unless superseded.
+### Attach Levels (`LVL`)
 
-### Attach Levels (`LVL` column)
-
-- **B (Host-managed)**: launched through the shim. Full control: screen snapshot, approve/deny, send input, interrupt, live attach.
-- **C (Hook-only / read-only)**: started outside the shim (or non-interactively) but reported via hooks. Status and summary only; input actions are disabled.
+- **B (Host-managed)**: started via shim; full snapshot, input, approve/deny, interrupt, and live attach.
+- **C (Hook-only / read-only)**: started outside the shim; status and summary only.
 
 ---
 
-## 4. Entry-Point Shims
-
-Shims live in `~/.tenrein/bin/` (Windows: `%APPDATA%\tenrein\bin\`) and are prepended to `PATH`.
+## 7. Entry-Point Shims
 
 ```sh
-tenrein shim install claude codex agy gemini   # install shims
+tenrein shim install claude codex agy gemini   # install shims and prepend PATH
 tenrein shim list                              # list installed shims
-tenrein shim doctor                            # check PATH order & binary hash
+tenrein shim doctor                            # check PATH order, recursion, binary hash
 tenrein shim uninstall codex                   # remove one shim
 tenrein shim uninstall                         # remove all shims and revert PATH
 ```
 
-### Safety & Fail-Open Design
-
-- **Loop protection**: `TENREIN_SHIM_ACTIVE` and `TENREIN_SHIM_USED` prevent nested wrapper scripts from invoking the shim recursively.
-- **One-off bypass**: set `TENREIN_DISABLE=1` to run the real executable directly:
-  ```sh
-  TENREIN_DISABLE=1 claude
-  ```
-- **Fail-open**: if PTY setup or local IPC fails, TenRein immediately falls back to executing the real binary and logs a warning to `~/.tenrein/logs/host.log`.
-- **Windows note**: Windows evaluates the system `PATH` before the user `PATH`. If a harness lives in a system `PATH` directory, `shim install` automatically installs PowerShell profile functions as a fallback and prints instructions for CMD.
+- **One-off bypass**: `TENREIN_DISABLE=1 claude` executes the real binary directly.
+- **Non-interactive passthrough**: pipes/scripts (`claude -p ...`) skip PTY creation to preserve exact stdio semantics.
+- **Fail-open**: any PTY or IPC error falls back immediately to direct execution.
+- **Windows**: detects system-PATH binaries and adds PowerShell profile wrapper functions automatically.
 
 ---
 
-## 5. Hooks Integration
+## 8. Hooks Integration
 
-| Harness | Config file modified | Install | Uninstall |
+| Harness | Config File | Install | Uninstall |
 |---|---|---|---|
 | Claude Code | `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`) | `tenrein hook install claude` | `tenrein hook uninstall claude` |
 | Codex CLI | `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`) | `tenrein hook install codex` | `tenrein hook uninstall codex` |
 | Gemini CLI | `~/.gemini/settings.json` | `tenrein hook install gemini` | `tenrein hook uninstall gemini` |
 
-Notes:
-- If Codex `config.toml` already defines a custom `notify`, TenRein refuses to overwrite it and asks you to chain them manually.
-- `tenrein hook --harness <h>` writes nothing to stdout and never exits non-zero, so it never interferes with the harness.
-
 ---
 
-## 6. Interactive TUI Console
+## 9. Interactive TUI Console
 
-Launch with `tenrein tui` (or `trn tui`). Language follows your system locale by default, or pass `--lang`:
-
-```sh
-trn tui --lang en
-trn tui --lang zh
-```
-
-### Layout
-
-- **Left pane**: instance tree grouped by node / project / harness, sorted with **needs-me** (yellow/red) instances at the top.
-- **Right pane**: selected instance's status, signal source, working directory & Git branch, one-line summary, and live terminal snapshot.
-- **Bottom bar**: keybinding hints, prompt input, or action feedback.
-
-### Keybindings
+Start with `trn tui` (optional `--lang en` or `--lang zh`). Connects to all nodes in parallel so the first screen appears in under 2 seconds; offline nodes show as `◌ <name> NODE_OFFLINE` and reconnect automatically.
 
 | Key | Action | Notes |
 |---|---|---|
 | `↑` / `k`, `↓` / `j` | Move selection | — |
-| `a` | Approve | Passes current state revision to prevent double-approval |
-| `d` | Deny | Passes current state revision |
-| `i` | Input message | Opens bottom input bar (`Enter` to send, `Esc` to cancel) |
+| `a` / `d` | Approve / Deny | Sends state revision for optimistic concurrency |
+| `i` | Send message | Bottom prompt (`Enter` sends, `Esc` cancels) |
 | `c` | Continue | Sends the pack's `continue` action |
-| `x` | Interrupt | Dangerous action: requires `y` confirmation |
-| `t` / `Enter` | Live attach | Full-screen PTY attach; press **`Ctrl-]`** to detach |
-| `/` | Filter | Live filter by name, state, or ID |
+| `x` | Interrupt | Requires `y` confirmation |
+| `t` / `Enter` | Live attach | Works locally and remotely over mTLS; **`Ctrl-]`** detaches |
+| `/` | Filter | Live filter across node/project/harness/state/ID |
 | `v` | Switch view | Cycles: all (by node) → needs me → by project → by harness |
-| `?` | Help | Shows all shortcuts in the status bar |
-| `q` / `Ctrl-C` | Quit TUI | Harnesses keep running unaffected |
-
-> `s` (account switch) and `h` (handoff) arrive in v0.2.
+| `?` | Help | Shows shortcuts in the bottom bar |
+| `q` / `Ctrl-C` | Quit TUI | Never disturbs running harnesses |
 
 ---
 
-## 7. CLI Reference
+## 10. Complete CLI Reference
 
-All commands accept `--json` for scripting.
-
-### Fuzzy Instance ID Matching
-
-`<id>` accepts any of:
-- Full ID or unique prefix: `a1b2c3d4`, `a1b2`
-- Display name: `mac/codex@proj-x`
-- Shorthand: `codex@proj-x`, `proj-x`
-
-If multiple instances match and only one is still live, the live one is selected automatically; otherwise TenRein lists the ambiguous candidates.
-
-### Commands
+All commands support `--json`. Instance `<id>` supports fuzzy cross-node matching (`node-b/codex@proj-x`, `codex@proj-x`, or ID prefix).
 
 ```sh
-# List instances (needs-me first)
-trn ls [--json]
+# Keys & Certificates
+trn key init [--no-passphrase] [--passphrase <p>] [--force]
+trn key export [-o backup.json]
+trn key import <backup.json> [--force]
+trn cert issue <device> --scopes read,approve [--nodes A,B] [--ttl 90d] [--out dir] [--install]
+trn cert list
+trn cert revoke <cert-id>
 
-# Show metadata, state, and screen snapshot (-n adds N scrollback lines)
-trn show <id> [-n 50] [--json]
+# Mesh Network
+trn net init [--name <net>] [--secret <sec>] [--peer <uri>...] [--ipv4 <ip>]
+trn net status
 
-# Send text (appends Enter unless --no-submit is set)
-trn send <id> "fix the failing test" [--no-submit] [--force]
+# Node Management
+trn node run [-v]
+trn node install-service | uninstall-service
+trn node join [--name <n>] [--port 7434] [--complete <TRNACK1-...>]
+trn node approve <TRN1-...> [--addr <ip:port>] [--offline]
+trn node list
+trn node remove <id|name>
 
-# Approve or deny pending permission prompts
+# Instances (routes automatically across all online nodes)
+trn ls
+trn show <id> [-n 50]
+trn send <id> <text...> [--no-submit] [--force]
 trn approve <id> [--rev <n>] [--force]
 trn deny <id> [--rev <n>] [--force]
-
-# Send the adapter's continue command
 trn continue <id> [--force]
-
-# Interrupt (prompts for confirmation unless -y is given)
 trn interrupt <id> [-y]
-
-# Live interactive terminal attach (Ctrl-] to detach)
 trn attach <id> [--read-only]
+trn watch
+trn history <id> [-n 50]
+trn audit [--node <name>] [-n 50]
 
-# Stream state transitions in real time
-trn watch [--json]
-
-# State transition history (7-day retention by default)
-trn history <id> [-n 50] [--json]
-
-# Append-only audit log
-trn audit [-n 50] [--json]
-
-# Health check across config, node, shims, and hooks
-trn doctor [--json]
-
-# Tail node or host logs
+# Shims, Hooks, Adapters, Notifications & Ops
+trn shim install <harness...> | uninstall [harness...] | list | doctor
+trn hook install <harness> | uninstall <harness>
+trn adapter list | test <pack> <file|-> | reload
+trn notify add <bark|ntfy|feishu|wecom|telegram|webhook> ... | list | remove <name> | test
+trn doctor
 trn logs [-f] [--which node|host]
+trn uninstall [--purge]
+trn version
 ```
 
-**Exit codes**:
-- `0`: success
-- `1`: general error
-- `2`: node daemon is not running
-- `3`: pending approval was already handled (`already handled`)
+**Exit codes**: `0` success · `1` error · `2` node offline/not running · `3` already handled.
 
 ---
 
-## 8. Push Notifications
+## 11. Push Notifications
 
-Notifications are sent **directly from the node daemon**, even when no TUI or controller is open.
-
-### Adding Channels
+Notifications are pushed **directly from each node**, independent of whether a controller is online:
 
 ```sh
-# Bark (iOS)
 trn notify add bark --name iphone --url "https://api.day.app/<YOUR_KEY>"
-
-# ntfy
 trn notify add ntfy --name phone --url "https://ntfy.sh/<YOUR_TOPIC>" [--token "<TOKEN>"]
-
-# Feishu / Lark bot (with optional signing secret)
 trn notify add feishu --name work --url "https://open.feishu.cn/open-apis/bot/v2/hook/<ID>" --secret "<SECRET>"
-
-# WeCom bot
 trn notify add wecom --name corp --url "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=<KEY>"
-
-# Telegram bot
 trn notify add telegram --name tg --token "<BOT_TOKEN>" --chat-id "<CHAT_ID>"
-
-# Generic Webhook (POST JSON)
 trn notify add webhook --name custom --url "https://example.com/hook" [--token "<BEARER>"]
+
+trn notify list
+trn notify test
 ```
 
-### Managing & Testing
-
-```sh
-trn notify list              # list configured channels and trigger settings
-trn notify remove <name>     # remove a channel
-trn notify test              # send a test push via the running node
-```
-
-> Restart `tenrein node` after editing notification channels.
+> Restart `tenrein node` after changing notification channels.
 
 ---
 
-## 9. Configuration Reference (`config.toml`)
+## 12. Configuration Reference (`config.toml`)
 
-Location:
-- macOS / Linux: `~/.tenrein/config.toml`
-- Windows: `%APPDATA%\tenrein\config.toml`
-- Override root directory with `TENREIN_HOME`.
-
-Example:
+Path: `~/.tenrein/config.toml` (Windows: `%APPDATA%\tenrein\config.toml`; override with `TENREIN_HOME`).
 
 ```toml
 [node]
-name = "macbook"          # display name (defaults to hostname)
-stall_minutes = 10        # minutes without activity before STALLED
-history_days = 7          # SQLite state history retention
+name = "mac-a"
+stall_minutes = 10            # mark RUNNING as STALLED after N quiet minutes (0 disables)
+history_days = 7
 
 [host]
-scrollback = 5000         # virtual screen scrollback lines
-busy_policy = "queue"     # when local user typed within 500ms: queue | reject
+scrollback = 5000
+busy_policy = "queue"         # queue | reject
+
+[network]
+provider = "easytier"         # easytier | manual
+port = 7433                   # mTLS port (binds virtual NIC + localhost only)
+network_name = "tenrein-xxxx"
+network_secret = "..."
+peers = ["tcp://public.easytier.cn:11010"]
+subnet = "10.144.144.0/24"
+# listen_addrs = ["192.168.1.10"]      # optional: explicit private IP for manual/LAN mode
+# remote_nodes = ["192.168.1.20:7433"] # optional: seed addresses for controller discovery
 
 [notify]
 on = ["WAITING_APPROVAL", "WAITING_INPUT", "BLOCKED_QUOTA", "ERROR", "STOPPED"]
-throttle_minutes = 5      # minimum interval per instance+state
-quiet_hours = "23:00-08:00"  # quiet window (supports midnight wrap)
-include_summary = false   # keep off by default to avoid leaking code snippets
-muted = []                # muted instance IDs
-
-[[notify.channels]]
-name = "iphone"
-type = "bark"
-url = "https://api.day.app/your-key"
+throttle_minutes = 5
+quiet_hours = "23:00-08:00"
+include_summary = false       # off by default to prevent code leakage in pushes
+muted = []
 
 [ui]
-lang = "auto"             # auto | en | zh
+lang = "auto"                 # auto | en | zh
 ```
 
 ---
 
-## 10. Custom Adapter Rule Packs
+## 13. Custom Adapter Rule Packs
 
-Built-in packs cover `claude`, `codex`, `gemini`, `agy`, and `generic`. Drop `.yaml` files into `~/.tenrein/adapters/` to add new harnesses or override built-in rules.
+Built-in packs: `claude`, `codex`, `gemini`, `agy`, `generic`. Place custom `.yaml` files in `~/.tenrein/adapters/` to add harnesses or override built-ins:
 
 ```sh
-trn adapter list                              # list loaded packs
-trn adapter test claude sample_screen.txt     # test rules against a file
-cat screen.txt | trn adapter test codex -     # test from stdin
-trn adapter reload                            # hot-reload packs in the running node
+trn adapter list
+trn adapter test claude sample.txt
+trn adapter reload
 ```
 
-Example (`~/.tenrein/adapters/mytool.yaml`):
-
-```yaml
-id: mytool
-name: My AI CLI
-kind: cli
-detect:
-  shim_names: [mytool]
-  process_names: [mytool, mytool.exe]
-screen:
-  debounce_ms: 800
-  summary_ignore:
-    - '^\s*─+\s*$'
-screen_rules:
-  - state: WAITING_APPROVAL
-    tail: 20                 # inspect only the last 20 non-empty lines
-    any: ['Allow command\?', '\[y/N\]']
-  - state: BLOCKED_QUOTA
-    tail: 20
-    any: ['(?i)rate limit', '\b429\b']
-    extract:
-      reset_at: '(?i)try again in (?P<v>[^.\n]+)'
-  - state: RUNNING
-    tail: 15
-    any: ['(?i)esc to interrupt']
-actions:
-  approve: { keys: ["y", "Enter"] }
-  deny: { keys: ["n", "Enter"] }
-  continue: { text: "continue", submit: true }
-  interrupt: { keys: ["Ctrl-C"] }
-```
+Packs declare `detect`, `hooks`, `screen`, `screen_rules` (`any`/`all`/`none`/`tail`/`extract`), `actions`, `resume`, `account`, and `handoff`.
 
 ---
 
-## 11. Login Service & Operations
+## 14. Doctor, Troubleshooting & Uninstall
+
+### Diagnostics
 
 ```sh
-# Install / remove login service
-trn node install-service
-trn node uninstall-service
-
-# Tail logs
-trn logs -f                  # node log (~/.tenrein/logs/node.log)
-trn logs --which host -f     # host log (~/.tenrein/logs/host.log)
+trn doctor
 ```
 
-Data directory (`~/.tenrein/`) layout:
-- `config.toml` — configuration
-- `adapters/` — user rule packs
-- `bin/` — shim entry points
-- `run/node.sock`, `run/h/*.sock` — local Unix sockets (`0600` inside `0700`)
-- `state.db` — SQLite state history and instance snapshots
-- `audit.jsonl` — append-only audit log
-- `backups/` — pre-hook-install config backups
-- `logs/` — runtime logs
+Checks version, config, local node, PKI keys/certs, Roster, EasyTier network, rule packs, shims, and hooks in one shot.
 
----
+### Common Issues
 
-## 12. Troubleshooting
+- **`node is not running`**: run `trn node run` or `trn node install-service`.
+- **Shim installed but instances do not appear**: run `tenrein shim doctor` and open a fresh shell.
+- **Remote node shows `NODE_OFFLINE`**: check `tenrein net status` on both machines, confirm the virtual IPs are reachable, and verify the node finished `tenrein node join` and restarted `tenrein node`.
+- **Detach from live terminal**: press **`Ctrl-]`**.
+- **Lost controller device**: run `tenrein cert list` and `tenrein cert revoke <id>`.
 
-**`trn ls` says `node is not running`**
-Start the daemon with `trn node run` or register it via `trn node install-service`.
+### Clean Uninstall
 
-**Started `claude` after installing shims, but `trn ls` is empty**
-Run `tenrein shim doctor`:
-- If `resolves to` points to the real binary instead of `~/.tenrein/bin/`, open a new shell or ensure `~/.tenrein/bin` appears before nvm / volta / Homebrew in `PATH`.
-- Non-interactive invocations (`claude -p ...`, pipes) bypass the host by design and appear read-only only if hooks are installed.
-
-**Remote `approve` fails with `local user is typing`**
-To avoid colliding with local keystrokes, remote input waits (or rejects) if local input occurred within 500 ms. Retry or pass `--force`.
-
-**How do I detach from `trn attach`?**
-Press **`Ctrl-]`** to detach cleanly while leaving the harness running.
-
-**How do I completely disable TenRein?**
 ```sh
-tenrein shim uninstall
-tenrein hook uninstall claude   # repeat for each installed harness
-tenrein node uninstall-service
+tenrein uninstall           # reverts PATH, removes shims, hooks, and service (keeps ~/.tenrein)
+tenrein uninstall --purge   # also deletes ~/.tenrein (keys, roster, config, history)
 ```

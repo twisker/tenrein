@@ -15,8 +15,10 @@ internal/
   hook/               `tenrein hook` receiver and per-harness installers
   store/              SQLite (pure Go): state history, append-only audit, instances
   notify/             Bark / ntfy / Feishu / WeCom / Telegram / webhook, throttle, quiet hours
-  client/             controller-side API client
-  tui/, i18n/         Bubble Tea console, zh/en strings
+  client/             controller-side API client & multi-node Pool (local socket + remote mTLS)
+  pki/                Ed25519 root key (scrypt+AES-GCM), X.509 certs + claims, signed roster, mTLS, QR pairing
+  netx/               pluggable mesh network provider (EasyTier default + manual LAN), safe bind IP checks
+  tui/, i18n/         multi-node Bubble Tea console, zh/en strings
   localipc/           HTTP + WebSocket over a user-only Unix socket
   proto/              wire types and JSON-RPC envelope
 test/e2e/             builds the binary and drives node + host through a real PTY
@@ -64,11 +66,10 @@ go test -short ./...     # skip e2e
 
 Some tests open loopback TCP or Unix sockets. Restricted sandboxes may block them.
 
-## Next (M2: multi-machine, v0.1)
+## Next (M3: operational workflows, v0.2)
 
-- `tenrein key/cert/node join|approve`: Ed25519 root key, device certs, signed roster sync.
-- An mTLS listener on the EasyTier interface (port 7433). It reuses `node.Handler` with a cert-derived `Caller`.
-- A multi-node client that aggregates nodes in the TUI, with `NODE_OFFLINE` handling.
-- `tenrein net init|status` (EasyTier config + `easytier-cli` integration).
-- Install scripts (`curl | sh`, `irm | iex`), `tenrein uninstall`.
-- Still open for M1: stall detection (`STALLED`), detach/keep running after the terminal closes, and verifying the agy/gemini packs on real installs.
+- Account profiles (`tenrein account add/list/remove`) and in-place account switch + session resume (FR-ACCT-*).
+- Cross-harness handoff (`task.md`, `git.txt`, `context.json` preview & spawn, FR-HANDOFF-*).
+- DeepSeek Harness local API adapter (`127.0.0.1:3080`, FR-ADP-04) and tmux compatibility adapter (FR-ADP-05).
+- Detach & keep running after terminal closes (FR-SHIM-14), batch actions (FR-ACT-07).
+- Verify `agy` and `gemini` rule packs on real installs (PRD Q2, Q3), and migrate `charmbracelet/x/vt` to `charm.land/cvt`.
