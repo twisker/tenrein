@@ -296,6 +296,8 @@ func (s *Session) evalLoop(ctx context.Context) {
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	var lastSummaryAt time.Time
+	var lastActivityAt time.Time
+	var lastGen uint64
 	lastClass := state.Unknown
 	for {
 		select {
@@ -304,6 +306,13 @@ func (s *Session) evalLoop(ctx context.Context) {
 		case now := <-tick.C:
 			if s.resetDeb.Swap(false) {
 				deb = state.NewDebouncer(p.Debounce(), p.MinDuration())
+			}
+			if gen := s.scr.Generation(); gen != lastGen {
+				lastGen = gen
+				if now.Sub(lastActivityAt) >= 30*time.Second {
+					lastActivityAt = now
+					s.publish(proto.HostEvent{Type: "activity", At: now})
+				}
 			}
 			if s.scr.TakeDirty() {
 				text := s.scr.Text()

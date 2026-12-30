@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/twisker/tenrein/internal/localipc"
+	"github.com/twisker/tenrein/internal/pki"
 	"github.com/twisker/tenrein/internal/proto"
 )
 
@@ -95,6 +96,30 @@ func (n *Node) dispatch(ctx context.Context, c Caller, req proto.Request) proto.
 	switch req.Method {
 	case "node.info":
 		return ok(req.ID, n.info)
+
+	case "roster.get":
+		if !c.Allows(ScopeRead) && !c.Allows(ScopeRoster) {
+			return fail(req.ID, proto.Errf(proto.CodeForbidden, "certificate %s lacks scope read/roster", c.CertID))
+		}
+		b, err := n.RosterBundle()
+		if err != nil {
+			return fail(req.ID, proto.Errf(proto.CodeUnavailable, "%v", err))
+		}
+		return ok(req.ID, b)
+
+	case "roster.push":
+		if !c.Allows(ScopeRead) && !c.Allows(ScopeRoster) {
+			return fail(req.ID, proto.Errf(proto.CodeForbidden, "certificate %s lacks scope roster", c.CertID))
+		}
+		p, e := decode[pki.RosterBundle](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		changed, err := n.MergeRoster(p)
+		if err != nil {
+			return fail(req.ID, proto.Errf(proto.CodeInvalidParams, "%v", err))
+		}
+		return ok(req.ID, map[string]any{"ok": true, "changed": changed})
 
 	case "instance.list":
 		if e := need(ScopeRead); e != nil {

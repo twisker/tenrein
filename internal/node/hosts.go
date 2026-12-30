@@ -180,6 +180,18 @@ func (n *Node) handleHostEvent(id, sock string, ev proto.HostEvent) bool {
 		}
 	case "summary":
 		n.apply(id, state.Report{Status: state.Unknown, Source: state.SrcScreen, At: ev.At}, ev.Summary)
+	case "activity":
+		n.mu.Lock()
+		in, ok := n.insts[id]
+		wasStalled := false
+		if ok {
+			in.lastEvent = time.Now()
+			wasStalled = in.State.Status == state.Stalled
+		}
+		n.mu.Unlock()
+		if wasStalled {
+			n.apply(id, state.Report{Status: state.Running, Source: state.SrcScreen, Reason: "output resumed", At: ev.At}, "")
+		}
 	case "exit":
 		if ev.ExitCode != nil {
 			code := *ev.ExitCode

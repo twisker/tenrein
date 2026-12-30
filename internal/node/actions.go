@@ -27,6 +27,7 @@ const (
 	ScopeHandoff   = "handoff"
 	ScopeSpawn     = "spawn"
 	ScopeAdmin     = "admin"
+	ScopeRoster    = "roster"
 )
 
 // Caller identifies who is calling the API. Local socket callers are the

@@ -15,10 +15,23 @@ import (
 
 // Config is the user configuration. Zero values mean "use the default".
 type Config struct {
-	Node   Node   `toml:"node"`
-	Host   Host   `toml:"host"`
-	Notify Notify `toml:"notify"`
-	UI     UI     `toml:"ui"`
+	Node    Node    `toml:"node"`
+	Host    Host    `toml:"host"`
+	Network Network `toml:"network"`
+	Notify  Notify  `toml:"notify"`
+	UI      UI      `toml:"ui"`
+}
+
+// Network settings (PRD §7.1).
+type Network struct {
+	Provider      string   `toml:"provider,omitempty"`       // easytier | manual
+	Port          int      `toml:"port,omitempty"`           // default 7433
+	NetworkName   string   `toml:"network_name,omitempty"`   // EasyTier virtual network name
+	NetworkSecret string   `toml:"network_secret,omitempty"` // EasyTier virtual network secret
+	Peers         []string `toml:"peers,omitempty"`          // EasyTier bootstrap peer URLs
+	Subnet        string   `toml:"subnet,omitempty"`         // e.g. "10.144.144.0/24"
+	ListenAddrs   []string `toml:"listen_addrs,omitempty"`   // optional explicit bind IPs (never 0.0.0.0)
+	RemoteNodes   []string `toml:"remote_nodes,omitempty"`   // optional extra node addrs for controller discovery
 }
 
 // Node settings.
@@ -83,6 +96,15 @@ func (c *Config) Defaults() {
 	}
 	if c.Host.BusyPolicy == "" {
 		c.Host.BusyPolicy = "queue"
+	}
+	if c.Network.Provider == "" {
+		c.Network.Provider = "easytier"
+	}
+	if c.Network.Port == 0 {
+		c.Network.Port = 7433
+	}
+	if c.Network.Subnet == "" {
+		c.Network.Subnet = "10.144.144.0/24"
 	}
 	if len(c.Notify.On) == 0 {
 		c.Notify.On = []string{"WAITING_APPROVAL", "WAITING_INPUT", "BLOCKED_QUOTA", "ERROR", "STOPPED"}

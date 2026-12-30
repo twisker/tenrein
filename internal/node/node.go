@@ -53,6 +53,7 @@ type Node struct {
 	st   *store.Store
 	ntf  *notify.Notifier
 	info proto.NodeInfo
+	mesh *meshState
 
 	mu       sync.Mutex
 	insts    map[string]*inst
@@ -88,6 +89,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Node, error) {
 		ID: nodeID(), Name: cfg.Node.Name, OS: runtime.GOOS, Arch: runtime.GOARCH,
 		Version: version.Version, Protocol: version.ProtocolVersion, StartedAt: time.Now(),
 	}
+	n.loadMesh()
 	return n, nil
 }
 
@@ -116,7 +118,15 @@ func (n *Node) Run(ctx context.Context) error {
 		return fmt.Errorf("node socket: %w (is another node running?)", err)
 	}
 	defer os.Remove(paths.NodeSocket())
-	n.log.Info("node started", "name", n.info.Name, "id", n.info.ID, "sock", paths.NodeSocket())
+	n.log.Info("node started", "name", n.info.Name, "id", n.info.ID, "sock", paths.NodeSocket(), "mesh", n.MeshEnabled())
+
+	if n.mesh != nil {
+		if err := n.StartMTLS(ctx, nil); err != nil {
+			n.log.Warn("mTLS listener unavailable; running local-only", "err", err)
+		} else {
+			go n.rosterSyncLoop(ctx)
+		}
+	}
 
 	go n.discoverLoop(ctx)
 	go n.sweepLoop(ctx)
@@ -374,6 +384,8 @@ func (n *Node) sweepLoop(ctx context.Context) {
 		now := time.Now()
 		var drop []string
 		var stale []string
+		var stalled []string
+		stallDur := time.Duration(n.cfg.Node.StallMinutes) * time.Minute
 		n.mu.Lock()
 		for id, in := range n.insts {
 			switch {
@@ -383,11 +395,16 @@ func (n *Node) sweepLoop(ctx context.Context) {
 				drop = append(drop, id)
 			case in.sock == "" && in.PID > 1 && !processAlive(in.PID) && in.State.Status != state.Stopped:
 				stale = append(stale, id)
+			case stallDur > 0 && in.State.Status == state.Running && !in.lastEvent.IsZero() && now.Sub(in.lastEvent) >= stallDur:
+				stalled = append(stalled, id)
 			}
 		}
 		n.mu.Unlock()
 		for _, id := range stale {
 			n.apply(id, state.Report{Status: state.Stopped, Source: state.SrcProcess, Reason: "process gone", At: now}, "")
+		}
+		for _, id := range stalled {
+			n.apply(id, state.Report{Status: state.Stalled, Source: state.SrcTimer, Reason: fmt.Sprintf("no activity for %dm", n.cfg.Node.StallMinutes), At: now}, "")
 		}
 		for _, id := range drop {
 			n.remove(id)
