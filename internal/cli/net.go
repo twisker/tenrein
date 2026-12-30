@@ -119,6 +119,34 @@ func netCmd() *cobra.Command {
 		},
 	}
 
-	cmd.AddCommand(initCmd, statusCmd)
+	var etVer string
+	installET := &cobra.Command{
+		Use:   "install-easytier",
+		Short: "One-click download and install EasyTier (easytier-core & easytier-cli) into ~/.tenrein/tools",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, cancel := signalContext()
+			defer cancel()
+			res, err := netx.InstallEasyTier(ctx, etVer)
+			if err != nil {
+				return err
+			}
+			if jsonOut {
+				printJSON(res)
+				return nil
+			}
+			if res.AlreadyOK {
+				fmt.Printf("EasyTier already installed in %s\n", res.Dir)
+				return nil
+			}
+			fmt.Printf("✓ Installed EasyTier %s into %s\n", res.Version, res.Dir)
+			for _, b := range res.Binaries {
+				fmt.Println("  " + b)
+			}
+			return nil
+		},
+	}
+	installET.Flags().StringVar(&etVer, "version", "latest", "EasyTier release tag (default: latest)")
+
+	cmd.AddCommand(initCmd, statusCmd, installET)
 	return cmd
 }

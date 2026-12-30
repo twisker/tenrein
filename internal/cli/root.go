@@ -34,6 +34,8 @@ func Execute() int {
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "machine-readable JSON output")
 	root.AddCommand(
 		versionCmd(),
+		setupCmd(),
+		configCmd(),
 		keyCmd(),
 		certCmd(),
 		netCmd(),

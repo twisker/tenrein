@@ -66,6 +66,7 @@ func NetConfigFile() string  { return filepath.Join(Root(), "easytier.toml") }
 func AccountsFile() string   { return filepath.Join(Root(), "accounts.json") }
 func ProfilesDir() string    { return filepath.Join(Root(), "profiles") }
 func HandoffsDir() string    { return filepath.Join(Root(), "handoffs") }
+func ToolsDir() string       { return filepath.Join(Root(), "tools") }
 
 // ProfileDir returns the isolated config directory for one harness profile.
 func ProfileDir(harness, name string) string {

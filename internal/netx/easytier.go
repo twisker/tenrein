@@ -36,9 +36,9 @@ func NewEasyTier(cfg config.Network) *EasyTier {
 	return &EasyTier{
 		cfg: cfg,
 		runCLI: func(ctx context.Context, args ...string) ([]byte, error) {
-			bin, err := exec.LookPath("easytier-cli")
+			bin, err := FindEasyTierBin("easytier-cli")
 			if err != nil {
-				return nil, fmt.Errorf("easytier-cli not found in PATH")
+				return nil, fmt.Errorf("easytier-cli not found (run `tenrein net install-easytier`)")
 			}
 			cmd := exec.CommandContext(ctx, bin, args...)
 			var out bytes.Buffer
