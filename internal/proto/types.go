@@ -109,16 +109,18 @@ type HandoffBundle struct {
 	Context HandoffContext `json:"context"`
 }
 
-// Snapshot is a view of a session's terminal.
+// Snapshot is a view of a session's terminal or GUI window.
 type Snapshot struct {
-	Cols    int       `json:"cols"`
-	Rows    int       `json:"rows"`
-	Screen  string    `json:"screen"`           // plain text of the visible screen
-	Lines   []string  `json:"lines,omitempty"`  // recent scrollback (plain text)
-	Styled  string    `json:"styled,omitempty"` // ANSI-rendered screen
-	CursorX int       `json:"cursor_x"`
-	CursorY int       `json:"cursor_y"`
-	At      time.Time `json:"at"`
+	Cols        int       `json:"cols"`
+	Rows        int       `json:"rows"`
+	Screen      string    `json:"screen"`                 // plain text (terminal or AX tree)
+	Lines       []string  `json:"lines,omitempty"`        // recent scrollback (plain text)
+	Styled      string    `json:"styled,omitempty"`       // ANSI-rendered screen
+	ImageMIME   string    `json:"image_mime,omitempty"`   // e.g. "image/png" for GUI window screenshot (FR-GUI-04)
+	ImageBase64 string    `json:"image_base64,omitempty"` // base64-encoded PNG screenshot
+	CursorX     int       `json:"cursor_x"`
+	CursorY     int       `json:"cursor_y"`
+	At          time.Time `json:"at"`
 }
 
 // StateInfo is the effective state of an instance.

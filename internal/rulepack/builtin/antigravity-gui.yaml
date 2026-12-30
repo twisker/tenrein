@@ -1,0 +1,37 @@
+# Google Antigravity Desktop GUI (FR-GUI-07).
+id: antigravity-gui
+name: Antigravity GUI
+kind: gui
+detect:
+  process_names: [Antigravity, Antigravity.exe, antigravity]
+  bundle_ids: [com.google.antigravity, com.google.deepmind.antigravity]
+  app_ids: [com.google.antigravity]
+  window_titles: ['(?i)antigravity']
+screen:
+  debounce_ms: 1000
+screen_rules:
+  - state: WAITING_APPROVAL
+    any:
+      - '(?i)\b(Accept|Allow|Approve|Run command|Proceed)\b'
+      - '(?i)waiting for (your )?(approval|confirmation|review)'
+      - '需要确认|允许执行|等待批准'
+  - state: WAITING_INPUT
+    any:
+      - '(?i)Review (changes|plan|artifact)'
+      - '(?i)reply to continue'
+  - state: BLOCKED_QUOTA
+    any:
+      - '(?i)(quota|usage|rate) limit'
+      - '(?i)out of (credits|quota)'
+      - '额度已用完|达到限额'
+  - state: ERROR
+    any:
+      - '(?i)model unavailable'
+      - '(?i)connection failed|something went wrong'
+  - state: RUNNING
+    any:
+      - '(?i)(Thinking|Generating|Running|Executing|Stop generating)'
+      - '思考中|正在执行|停止生成'
+  - state: IDLE_DONE
+    any:
+      - '(?i)Ask anything|Message Antigravity'

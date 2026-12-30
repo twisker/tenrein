@@ -1,0 +1,29 @@
+# ChatGPT Desktop GUI (FR-GUI-07).
+id: chatgpt-desktop
+name: ChatGPT Desktop
+kind: gui
+detect:
+  process_names: [ChatGPT, ChatGPT.exe]
+  bundle_ids: [com.openai.chat]
+  app_ids: [OpenAI.ChatGPT-Desktop]
+  window_titles: ['(?i)ChatGPT']
+screen:
+  debounce_ms: 1000
+screen_rules:
+  - state: WAITING_APPROVAL
+    any:
+      - '(?i)Allow (action|command|edit|tool)'
+      - '(?i)Confirm (action|execution)'
+  - state: BLOCKED_QUOTA
+    any:
+      - '(?i)reached (your|the) (current )?usage cap'
+      - '(?i)rate limit|too many requests'
+  - state: ERROR
+    any:
+      - '(?i)network error|something went wrong'
+  - state: RUNNING
+    any:
+      - '(?i)Stop generating|Thinking'
+  - state: IDLE_DONE
+    any:
+      - '(?i)Message ChatGPT|Ask anything'

@@ -133,6 +133,24 @@ func (r *Registry) ForCommand(name string) *Pack {
 	return r.packs[GenericID]
 }
 
+// ForWindow finds the first GUI rule pack matching a window's process name,
+// bundle/app ID, or title (FR-GUI-02). Returns nil if no GUI pack matches.
+func (r *Registry) ForWindow(process, appID, title string) *Pack {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	ids := make([]string, 0, len(r.packs))
+	for id := range r.packs {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if r.packs[id].MatchesWindow(process, appID, title) {
+			return r.packs[id]
+		}
+	}
+	return nil
+}
+
 // MustGet is like Get but returns the generic pack when id is unknown.
 func (r *Registry) MustGet(id string) *Pack {
 	if p, ok := r.Get(id); ok {

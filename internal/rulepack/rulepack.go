@@ -34,14 +34,18 @@ type Pack struct {
 	// Source is where the pack was loaded from ("builtin" or a file path).
 	Source string `yaml:"-"`
 
-	compiled []compiledRule
-	ignore   []*regexp.Regexp
+	compiled    []compiledRule
+	ignore      []*regexp.Regexp
+	titleRegex  []*regexp.Regexp
 }
 
 // Detect describes how instances of this harness are recognised.
 type Detect struct {
 	ShimNames    []string `yaml:"shim_names"`
 	ProcessNames []string `yaml:"process_names"`
+	BundleIDs    []string `yaml:"bundle_ids,omitempty"`    // macOS bundle IDs (FR-GUI-02)
+	AppIDs       []string `yaml:"app_ids,omitempty"`       // Windows AppUserModelID / Linux desktop ID
+	WindowTitles []string `yaml:"window_titles,omitempty"` // regexes matched against window title
 }
 
 // Hooks describes the harness hook integration.
@@ -180,6 +184,9 @@ func (p *Pack) compile() error {
 	if p.ignore, err = compileAll(p.Screen.SummaryIgnore); err != nil {
 		return fmt.Errorf("screen.summary_ignore: %w", err)
 	}
+	if p.titleRegex, err = compileAll(p.Detect.WindowTitles); err != nil {
+		return fmt.Errorf("detect.window_titles: %w", err)
+	}
 	for name, a := range p.Actions {
 		if _, err := a.Bytes(); err != nil {
 			return fmt.Errorf("actions.%s: %w", name, err)
@@ -306,6 +313,52 @@ func (p *Pack) HookState(event, subtype string) (st state.Status, ignore, ok boo
 		}
 	}
 	return state.Unknown, false, false
+}
+
+// MatchesWindow reports whether a GUI window matches this pack's detect
+// criteria (FR-GUI-02): bundle/app ID, process name, or window title regex.
+func (p *Pack) MatchesWindow(process, appID, title string) bool {
+	if p.Kind != "gui" {
+		return false
+	}
+	if appID != "" {
+		for _, id := range p.Detect.BundleIDs {
+			if strings.EqualFold(id, appID) {
+				return true
+			}
+		}
+		for _, id := range p.Detect.AppIDs {
+			if strings.EqualFold(id, appID) {
+				return true
+			}
+		}
+	}
+	if process != "" {
+		base := strings.ToLower(process)
+		base = strings.TrimSuffix(base, ".exe")
+		for _, pn := range p.Detect.ProcessNames {
+			pn = strings.TrimSuffix(strings.ToLower(pn), ".exe")
+			if pn != "" && pn == base {
+				if len(p.titleRegex) == 0 {
+					return true
+				}
+				for _, re := range p.titleRegex {
+					if re.MatchString(title) {
+						return true
+					}
+				}
+				return false
+			}
+		}
+	}
+	if len(p.Detect.ProcessNames) == 0 && len(p.Detect.BundleIDs) == 0 && len(p.Detect.AppIDs) == 0 {
+		for _, re := range p.titleRegex {
+			if re.MatchString(title) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Action returns the named action, if defined.

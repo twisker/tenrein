@@ -1,0 +1,32 @@
+# Claude Desktop GUI (FR-GUI-07).
+id: claude-desktop
+name: Claude Desktop
+kind: gui
+detect:
+  process_names: [Claude, Claude.exe]
+  bundle_ids: [com.anthropic.claudefordesktop]
+  app_ids: [Claude]
+  window_titles: ['(?i)^Claude']
+screen:
+  debounce_ms: 1000
+screen_rules:
+  - state: WAITING_APPROVAL
+    any:
+      - '(?i)Allow (once|for this chat|always)'
+      - '(?i)wants to use tool|wants to run'
+      - '允许此工具|允许一次'
+  - state: BLOCKED_QUOTA
+    any:
+      - '(?i)usage limit reached|message limit reached'
+      - '(?i)hit your limit'
+    extract:
+      reset_at: '(?i)resets (?:at )?(?P<v>[^.\n]+)'
+  - state: ERROR
+    any:
+      - '(?i)unable to connect|something went wrong|rate limited'
+  - state: RUNNING
+    any:
+      - '(?i)Stop response|Thinking\.\.\.'
+  - state: IDLE_DONE
+    any:
+      - '(?i)Reply to Claude|How can I help'

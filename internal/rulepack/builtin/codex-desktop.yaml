@@ -1,0 +1,28 @@
+# OpenAI Codex Desktop GUI (FR-GUI-07).
+id: codex-desktop
+name: Codex Desktop
+kind: gui
+detect:
+  process_names: [Codex, Codex.exe]
+  bundle_ids: [com.openai.codex]
+  app_ids: [OpenAI.Codex]
+  window_titles: ['(?i)^Codex']
+screen:
+  debounce_ms: 1000
+screen_rules:
+  - state: WAITING_APPROVAL
+    any:
+      - '(?i)Approve|Allow command|Accept changes'
+      - '(?i)waiting for approval'
+  - state: BLOCKED_QUOTA
+    any:
+      - '(?i)usage limit|rate limit'
+  - state: ERROR
+    any:
+      - '(?i)task failed|stream error'
+  - state: RUNNING
+    any:
+      - '(?i)Working|Running|Stop task'
+  - state: IDLE_DONE
+    any:
+      - '(?i)Ready|Ask Codex'

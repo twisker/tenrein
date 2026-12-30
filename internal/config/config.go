@@ -18,8 +18,28 @@ type Config struct {
 	Node    Node    `toml:"node"`
 	Host    Host    `toml:"host"`
 	Network Network `toml:"network"`
+	GUI     GUI     `toml:"gui"`
+	Web     Web     `toml:"web"`
 	Notify  Notify  `toml:"notify"`
 	UI      UI      `toml:"ui"`
+}
+
+// GUI settings (PRD §7.11, FR-GUI-*).
+type GUI struct {
+	Enabled      *bool  `toml:"enabled,omitempty"`       // auto-detect GUI harnesses via tenrein-gui-helper (default true if helper installed)
+	HelperPath   string `toml:"helper_path,omitempty"`   // optional explicit path to tenrein-gui-helper
+	PollSeconds  int    `toml:"poll_seconds,omitempty"`  // default 5
+	VisionEnable bool   `toml:"vision_enable,omitempty"` // optional vision LLM fallback when AX rules return UNKNOWN (default false, FR-GUI-03)
+	VisionURL    string `toml:"vision_url,omitempty"`    // OpenAI-compatible chat/completions URL
+	VisionModel  string `toml:"vision_model,omitempty"`  // e.g. "gpt-4o-mini"
+	VisionAPIKey string `toml:"vision_api_key,omitempty"`
+	VisionMinSec int    `toml:"vision_min_seconds,omitempty"` // per-window rate limit (default 60s)
+}
+
+// Web settings for the mobile web controller (M4, G8).
+type Web struct {
+	Port  int    `toml:"port,omitempty"`  // default 7435 for `tenrein web`
+	Token string `toml:"token,omitempty"` // optional static bearer token for node `/ui`
 }
 
 // Network settings (PRD §7.1).
@@ -115,6 +135,19 @@ func (c *Config) Defaults() {
 	}
 	if c.Network.Subnet == "" {
 		c.Network.Subnet = "10.144.144.0/24"
+	}
+	if c.GUI.Enabled == nil {
+		t := true
+		c.GUI.Enabled = &t
+	}
+	if c.GUI.PollSeconds <= 0 {
+		c.GUI.PollSeconds = 5
+	}
+	if c.GUI.VisionMinSec <= 0 {
+		c.GUI.VisionMinSec = 60
+	}
+	if c.Web.Port <= 0 {
+		c.Web.Port = 7435
 	}
 	if len(c.Notify.On) == 0 {
 		c.Notify.On = []string{"WAITING_APPROVAL", "WAITING_INPUT", "BLOCKED_QUOTA", "ERROR", "STOPPED"}
