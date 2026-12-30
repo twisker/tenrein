@@ -38,12 +38,15 @@ const (
 
 type inst struct {
 	proto.Instance
-	fuser     *state.Fuser
-	pack      *rulepack.Pack
-	sock      string // host socket ("" for hook-only instances)
-	lastEvent time.Time
-	stoppedAt time.Time
-	actMu     sync.Mutex // serialises actions (FR-ACT-10)
+	fuser        *state.Fuser
+	pack         *rulepack.Pack
+	sock         string // host socket ("" for hook-only / tmux / dsh)
+	tmuxTarget   string // non-empty for tmux-attached panes (FR-ADP-05)
+	dshBaseURL   string // non-empty for DeepSeek Harness local API (FR-ADP-04)
+	dshSessionID string
+	lastEvent    time.Time
+	stoppedAt    time.Time
+	actMu        sync.Mutex // serialises actions (FR-ACT-10)
 }
 
 // Node is the daemon.
@@ -136,6 +139,8 @@ func (n *Node) Run(ctx context.Context) error {
 	}
 
 	go n.discoverLoop(ctx)
+	go n.tmuxLoop(ctx)
+	go n.dshLoop(ctx)
 	go n.sweepLoop(ctx)
 	go func() {
 		t := time.NewTicker(500 * time.Millisecond)
@@ -401,9 +406,9 @@ func (n *Node) sweepLoop(ctx context.Context) {
 			switch {
 			case in.State.Status == state.Stopped && now.Sub(in.stoppedAt) > stoppedRetention:
 				drop = append(drop, id)
-			case in.sock == "" && now.Sub(in.lastEvent) > hookOnlyIdleLimit:
+			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && now.Sub(in.lastEvent) > hookOnlyIdleLimit:
 				drop = append(drop, id)
-			case in.sock == "" && in.PID > 1 && !processAlive(in.PID) && in.State.Status != state.Stopped:
+			case in.sock == "" && in.tmuxTarget == "" && in.dshBaseURL == "" && in.PID > 1 && !processAlive(in.PID) && in.State.Status != state.Stopped:
 				stale = append(stale, id)
 			case stallDur > 0 && in.State.Status == state.Running && !in.lastEvent.IsZero() && now.Sub(in.lastEvent) >= stallDur:
 				stalled = append(stalled, id)

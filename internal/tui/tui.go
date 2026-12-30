@@ -55,17 +55,19 @@ type model struct {
 
 	w, h int
 
-	nodes map[string]*nodeConn // key: target.ID
-	insts map[string]proto.Instance
-	owner map[string]string // instance id -> node target.ID
-	rows  []row
-	sel   string // selected instance id
+	nodes  map[string]*nodeConn // key: target.ID
+	insts  map[string]proto.Instance
+	owner  map[string]string // instance id -> node target.ID
+	marked map[string]bool   // multi-selected instance IDs (Space)
+	rows   []row
+	sel    string // selected instance id
 
-	view      int
-	filter    string
-	mode      string // "" | input | filter | confirm
-	input     textinput.Model
-	confirmOp string
+	view       int
+	filter     string
+	mode       string // "" | input | filter | switch_in | handoff_in | confirm
+	input      textinput.Model
+	confirmOp  string
+	confirmArg string
 
 	flash   string
 	flashAt time.Time
@@ -99,6 +101,13 @@ type (
 		res      *proto.ActionResult
 		err      error
 	}
+	handoffMsg struct {
+		res *proto.HandoffResult
+		err error
+	}
+	batchMsg struct {
+		ok, total int
+	}
 	tickMsg   time.Time
 	attachMsg struct{ err error }
 )
@@ -117,6 +126,7 @@ func Run(lang i18n.Lang, self string) error {
 		nodes:  map[string]*nodeConn{},
 		insts:  map[string]proto.Instance{},
 		owner:  map[string]string{},
+		marked: map[string]bool{},
 		input:  ti,
 		ctx:    ctx,
 		cancel: cancel,
@@ -216,6 +226,62 @@ func (m *model) act(verb string, p proto.SendParams) tea.Cmd {
 		var res proto.ActionResult
 		err := c.Call(ctx, "action."+verb, p, &res)
 		return actMsg{verb, p.ID, &res, err}
+	}
+}
+
+func (m *model) switchAcct(id, profile string) tea.Cmd {
+	c := m.clientFor(id)
+	if c == nil {
+		return func() tea.Msg { return actMsg{verb: "switch", id: id, err: client.ErrNodeDown} }
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, 20*time.Second)
+		defer cancel()
+		var res proto.ActionResult
+		err := c.Call(ctx, "account.switch", proto.AccountSwitchParams{ID: id, Profile: profile, Confirm: true}, &res)
+		return actMsg{verb: "switch", id: id, res: &res, err: err}
+	}
+}
+
+func (m *model) doHandoff(id, target string) tea.Cmd {
+	c := m.clientFor(id)
+	if c == nil {
+		return func() tea.Msg { return handoffMsg{err: client.ErrNodeDown} }
+	}
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, 20*time.Second)
+		defer cancel()
+		var res proto.HandoffResult
+		err := c.Call(ctx, "handoff.execute", proto.HandoffExecuteParams{ID: id, TargetHarness: target, Confirm: true}, &res)
+		return handoffMsg{res: &res, err: err}
+	}
+}
+
+func (m *model) batchApprove(ids []string) tea.Cmd {
+	type call struct {
+		c  *client.Client
+		in proto.Instance
+	}
+	var calls []call
+	for _, id := range ids {
+		if in, ok := m.insts[id]; ok {
+			if c := m.clientFor(id); c != nil {
+				calls = append(calls, call{c, in})
+			}
+		}
+	}
+	return func() tea.Msg {
+		okCount := 0
+		for _, cl := range calls {
+			ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
+			var res proto.ActionResult
+			err := cl.c.Call(ctx, "action.approve", proto.SendParams{IDParams: proto.IDParams{ID: cl.in.ID, Rev: cl.in.State.Rev}}, &res)
+			cancel()
+			if err == nil {
+				okCount++
+			}
+		}
+		return batchMsg{ok: okCount, total: len(calls)}
 	}
 }
 
@@ -330,6 +396,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.fetchSnap()
 
+	case handoffMsg:
+		if msg.err != nil {
+			m.say("✗ " + msg.err.Error())
+		} else if msg.res != nil {
+			m.say(fmt.Sprintf("✓ handoff → %s [%s]", msg.res.TargetHarness, msg.res.NewInstanceID))
+		}
+		return m, nil
+
+	case batchMsg:
+		m.marked = map[string]bool{}
+		m.say(fmt.Sprintf(m.l.T("batch done"), msg.ok, msg.total))
+		return m, m.fetchSnap()
+
 	case attachMsg:
 		if msg.err != nil {
 			m.say("✗ " + msg.err.Error())
@@ -362,7 +441,7 @@ func (m *model) selected() (proto.Instance, bool) {
 
 func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.mode {
-	case "input", "filter":
+	case "input", "filter", "switch_in", "handoff_in":
 		switch k.Type {
 		case tea.KeyEsc:
 			prev := m.mode
@@ -374,17 +453,33 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.rebuild()
 			return m, nil
 		case tea.KeyEnter:
-			val := m.input.Value()
+			val := strings.TrimSpace(m.input.Value())
 			mode := m.mode
 			m.mode = ""
 			m.input.Blur()
-			if mode == "filter" {
+			switch mode {
+			case "filter":
 				m.filter = val
 				m.rebuild()
 				return m, nil
-			}
-			if in, ok := m.selected(); ok && strings.TrimSpace(val) != "" {
-				return m, m.act("send", proto.SendParams{IDParams: proto.IDParams{ID: in.ID}, Text: val})
+			case "input":
+				if in, ok := m.selected(); ok && val != "" {
+					return m, m.act("send", proto.SendParams{IDParams: proto.IDParams{ID: in.ID}, Text: val})
+				}
+			case "switch_in":
+				if in, ok := m.selected(); ok {
+					m.mode, m.confirmOp, m.confirmArg = "confirm", "switch", val
+					disp := val
+					if disp == "" {
+						disp = "recommended"
+					}
+					m.say(fmt.Sprintf(m.l.T("confirm switch"), in.DisplayName(), disp))
+				}
+			case "handoff_in":
+				if in, ok := m.selected(); ok && val != "" {
+					m.mode, m.confirmOp, m.confirmArg = "confirm", "handoff", val
+					m.say(fmt.Sprintf(m.l.T("confirm handoff"), in.DisplayName(), val))
+				}
 			}
 			return m, nil
 		}
@@ -396,10 +491,18 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, cmd
 	case "confirm":
-		m.mode = ""
+		op, arg := m.confirmOp, m.confirmArg
+		m.mode, m.confirmOp, m.confirmArg = "", "", ""
 		if strings.EqualFold(k.String(), "y") {
 			if in, ok := m.selected(); ok {
-				return m, m.act(m.confirmOp, proto.SendParams{IDParams: proto.IDParams{ID: in.ID, Confirm: true, Force: true}})
+				switch op {
+				case "switch":
+					return m, m.switchAcct(in.ID, arg)
+				case "handoff":
+					return m, m.doHandoff(in.ID, arg)
+				default:
+					return m, m.act(op, proto.SendParams{IDParams: proto.IDParams{ID: in.ID, Confirm: true, Force: true}})
+				}
 			}
 		}
 		m.say("")
@@ -464,10 +567,46 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		c := exec.Command(m.self, "attach", in.ID)
 		return m, tea.ExecProcess(c, func(err error) tea.Msg { return attachMsg{err} })
+	case " ":
+		if m.marked[in.ID] {
+			delete(m.marked, in.ID)
+		} else {
+			m.marked[in.ID] = true
+		}
+		return m, nil
+	case "A":
+		var ids []string
+		if len(m.marked) > 0 {
+			for id := range m.marked {
+				ids = append(ids, id)
+			}
+		} else {
+			for id, inst := range m.insts {
+				if inst.State.Status == state.WaitingApproval {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if len(ids) == 0 {
+			return m, nil
+		}
+		return m, m.batchApprove(ids)
 	case "s":
-		m.say(fmt.Sprintf(m.l.T("not yet"), m.l.T("switch account")))
+		m.mode = "switch_in"
+		m.input.Prompt = m.l.T("switch prompt")
+		m.input.SetValue("")
+		m.input.Focus()
+		return m, textinput.Blink
 	case "h":
-		m.say(fmt.Sprintf(m.l.T("not yet"), m.l.T("handoff")))
+		m.mode = "handoff_in"
+		m.input.Prompt = m.l.T("handoff prompt")
+		def := "codex"
+		if strings.EqualFold(in.Adapter, "codex") {
+			def = "claude"
+		}
+		m.input.SetValue(def)
+		m.input.Focus()
+		return m, textinput.Blink
 	}
 	return m, nil
 }
@@ -646,7 +785,7 @@ func (m *model) View() string {
 
 	var bottom string
 	switch {
-	case m.mode == "input" || m.mode == "filter":
+	case m.mode == "input" || m.mode == "filter" || m.mode == "switch_in" || m.mode == "handoff_in":
 		bottom = m.input.View()
 	case m.flash != "" && time.Since(m.flashAt) < 8*time.Second:
 		bottom = trunc(m.flash, m.w)
@@ -686,7 +825,11 @@ func (m *model) renderList(w, h int) string {
 		if in.AttachLevel == proto.AttachHook {
 			meta += " (ro)"
 		}
-		line := " " + dot(in.State.Status) + " " + trunc(label+meta, w-3)
+		prefix := " "
+		if m.marked[r.id] {
+			prefix = "✓"
+		}
+		line := prefix + dot(in.State.Status) + " " + trunc(label+meta, w-3)
 		if r.id == m.sel {
 			selLine = len(lines)
 			line = selStyle.Width(w).Render(line)

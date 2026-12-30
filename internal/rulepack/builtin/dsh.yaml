@@ -1,0 +1,19 @@
+# DeepSeek Harness (npx @deepseek-ai/dsh, default local web API 127.0.0.1:3080).
+id: dsh
+name: DeepSeek Harness
+kind: web
+verified: false   # local HTTP API paths subject to upstream changes (PRD Q1)
+detect:
+  shim_names: [dsh]
+  process_names: [dsh]
+hooks:
+  installer: ""
+  event_map:
+    PermissionRequest: WAITING_APPROVAL
+    WaitingInput: WAITING_INPUT
+    TurnComplete: IDLE_DONE
+    QuotaExceeded: BLOCKED_QUOTA
+    Error: ERROR
+    Running: RUNNING
+account:
+  env: DSH_HOME

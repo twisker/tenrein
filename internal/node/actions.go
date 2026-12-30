@@ -51,9 +51,30 @@ func (n *Node) hostClient(in *inst) *http.Client {
 	return localipc.Client(in.sock, 10*time.Second)
 }
 
-// Snapshot fetches the screen of a host-attached instance.
+// Snapshot fetches the screen of a host-, tmux-, or dsh-attached instance.
 func (n *Node) Snapshot(ctx context.Context, in *inst, lines int, styled bool) (*proto.Snapshot, *proto.Error) {
-	if in.sock == "" || in.State.Status == state.Stopped {
+	if in.State.Status == state.Stopped {
+		return nil, proto.Errf(proto.CodeUnsupported, "instance %s has stopped", in.ID)
+	}
+	if in.tmuxTarget != "" {
+		l := lines
+		if l <= 0 {
+			l = 40
+		}
+		text, err := captureTmuxPane(ctx, in.tmuxTarget, l)
+		if err != nil {
+			return nil, proto.Errf(proto.CodeUnavailable, "tmux capture failed: %v", err)
+		}
+		return &proto.Snapshot{Cols: 100, Rows: 40, Screen: text, At: time.Now()}, nil
+	}
+	if in.dshBaseURL != "" {
+		snap, err := dshSnapshot(ctx, in.dshBaseURL, in.dshSessionID)
+		if err != nil {
+			return nil, proto.Errf(proto.CodeUnavailable, "dsh snapshot failed: %v", err)
+		}
+		return snap, nil
+	}
+	if in.sock == "" {
 		return nil, proto.Errf(proto.CodeUnsupported, "instance %s has no live screen (attach level %s)", in.ID, in.AttachLevel)
 	}
 	q := url.Values{}
@@ -74,13 +95,22 @@ func (n *Node) Snapshot(ctx context.Context, in *inst, lines int, styled bool) (
 	return &snap, nil
 }
 
-// inject sends input to the host.
+// inject sends input to the host or tmux pane.
 func (n *Node) inject(ctx context.Context, in *inst, req proto.InputRequest) (bool, *proto.Error) {
-	if in.sock == "" || !in.Has(proto.CapInput) {
+	if !in.Has(proto.CapInput) {
 		return false, proto.Errf(proto.CodeUnsupported, "instance %s is read-only (attach level %s)", in.ID, in.AttachLevel)
 	}
 	if in.State.Status == state.Stopped {
 		return false, proto.Errf(proto.CodeUnsupported, "instance %s has stopped", in.ID)
+	}
+	if in.tmuxTarget != "" {
+		if err := sendTmuxInput(ctx, in.tmuxTarget, req); err != nil {
+			return false, proto.Errf(proto.CodeUnavailable, "tmux send-keys: %v", err)
+		}
+		return false, nil
+	}
+	if in.sock == "" {
+		return false, proto.Errf(proto.CodeUnsupported, "instance %s is read-only (attach level %s)", in.ID, in.AttachLevel)
 	}
 	b, _ := json.Marshal(req)
 	hreq, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/input", bytes.NewReader(b))
@@ -167,6 +197,20 @@ func (n *Node) act(ctx context.Context, c Caller, in *inst, verb string, p proto
 	}
 	if (verb == "approve" || verb == "deny") && cur.Status != state.WaitingApproval {
 		return nil, proto.Errf(proto.CodeAlreadyHandled, "nothing to %s: instance is %s", verb, cur.Status)
+	}
+
+	if in.dshBaseURL != "" {
+		if verb == "send" && p.Text == "" {
+			return nil, proto.Errf(proto.CodeInvalidParams, "empty text")
+		}
+		if err := dshAct(ctx, in.dshBaseURL, in.dshSessionID, verb, p.Text); err != nil {
+			return nil, proto.Errf(proto.CodeUnavailable, "%v", err)
+		}
+		switch verb {
+		case "approve", "deny", "send", "continue":
+			n.apply(in.ID, state.Report{Status: state.Running, Source: state.SrcAPI, Reason: verb + " by " + c.CertID, At: time.Now()}, "")
+		}
+		return &proto.ActionResult{OK: true, Instance: in.ID, Verb: verb}, nil
 	}
 
 	var req proto.InputRequest

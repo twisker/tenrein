@@ -45,6 +45,7 @@ func Execute() int {
 		accountCmd(),
 		switchCmd(),
 		handoffCmd(),
+		batchCmd(),
 		notifyCmd(),
 		tuiCmd(),
 		doctorCmd(),
