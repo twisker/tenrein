@@ -222,3 +222,200 @@ func TestMultiMachineDecentralizedMesh(t *testing.T) {
 	_, _ = runIn(ctlHome, "send", target.ID, "bye")
 	_ = hostCmd.Wait()
 }
+
+func TestOneLineInviteAndWhoami(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e")
+	}
+	base, err := os.MkdirTemp("/tmp", "trn-inv-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(base)
+
+	bin := filepath.Join(base, "tenrein")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/tenrein").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+
+	ctlHome := filepath.Join(base, "ctl")
+	workerHome := filepath.Join(base, "worker")
+	for _, d := range []string{ctlHome, workerHome} {
+		_ = os.MkdirAll(d, 0o700)
+	}
+	_ = os.WriteFile(filepath.Join(ctlHome, "config.toml"), []byte("[node]\nname = \"main-ctl\"\n[network]\nprovider = \"manual\"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(workerHome, "config.toml"), []byte("[node]\nname = \"worker-1\"\n[network]\nprovider = \"manual\"\nport = 17443\nlisten_addrs = [\"127.0.0.1\"]\n"), 0o600)
+
+	runIn := func(home string, args ...string) (string, error) {
+		c := exec.Command(bin, args...)
+		c.Env = append(os.Environ(), "TENREIN_HOME="+home)
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+
+	// 1. Initialize main controller via `tenrein setup --yes --controller`.
+	setupOut, err := runIn(ctlHome, "setup", "--yes", "--controller", "--no-service", "--no-shims", "--no-hooks", "--no-easytier", "--json")
+	if err != nil {
+		t.Fatalf("setup --controller: %v\n%s", err, setupOut)
+	}
+	var setupRep struct {
+		RootKeyID        string   `json:"root_key_id"`
+		RootKeyExisted   bool     `json:"root_key_existed"`
+		ControllerNodeID string   `json:"controller_node_id"`
+		SkillsInstalled  []string `json:"skills_installed"`
+		BackupReminder   []string `json:"backup_reminder"`
+	}
+	if err := json.Unmarshal([]byte(setupOut), &setupRep); err != nil {
+		t.Fatalf("parse setup report: %v\n%s", err, setupOut)
+	}
+	if setupRep.RootKeyID == "" || setupRep.ControllerNodeID == "" || len(setupRep.BackupReminder) == 0 || len(setupRep.SkillsInstalled) == 0 {
+		t.Fatalf("unexpected controller setup report: %+v", setupRep)
+	}
+
+	// Re-running setup --controller must be idempotent and preserve the existing root key.
+	setupOut2, err := runIn(ctlHome, "setup", "--yes", "--controller", "--no-service", "--no-shims", "--no-hooks", "--no-easytier", "--json")
+	if err != nil {
+		t.Fatalf("re-run setup --controller: %v\n%s", err, setupOut2)
+	}
+	var setupRep2 struct {
+		RootKeyID      string `json:"root_key_id"`
+		RootKeyExisted bool   `json:"root_key_existed"`
+	}
+	_ = json.Unmarshal([]byte(setupOut2), &setupRep2)
+	if !setupRep2.RootKeyExisted || setupRep2.RootKeyID != setupRep.RootKeyID {
+		t.Fatalf("root key should be preserved on re-run: got %+v, want %s", setupRep2, setupRep.RootKeyID)
+	}
+
+	// 2. Controller whoami reports controller role + root_key_path.
+	whoCtlOut, err := runIn(ctlHome, "whoami", "--json")
+	if err != nil {
+		t.Fatalf("ctl whoami: %v\n%s", err, whoCtlOut)
+	}
+	var whoCtl struct {
+		Controlled  bool   `json:"controlled"`
+		MachineRole string `json:"machine_role"`
+		RootKeyPath string `json:"root_key_path"`
+	}
+	if err := json.Unmarshal([]byte(whoCtlOut), &whoCtl); err != nil {
+		t.Fatalf("parse ctl whoami: %v\n%s", err, whoCtlOut)
+	}
+	if whoCtl.MachineRole != "controller" || whoCtl.Controlled || whoCtl.RootKeyPath == "" {
+		t.Fatalf("unexpected ctl whoami: %+v", whoCtl)
+	}
+
+	// 3. Generate one-line invite on main controller.
+	invOut, err := runIn(ctlHome, "node", "invite", "--name", "worker-1", "--addr", "127.0.0.1:17443", "--json")
+	if err != nil {
+		t.Fatalf("node invite: %v\n%s", err, invOut)
+	}
+	var invRep struct {
+		NodeID        string `json:"node_id"`
+		InviteCode    string `json:"invite_code"`
+		Command       string `json:"command"`
+		HarnessPrompt string `json:"harness_prompt"`
+	}
+	if err := json.Unmarshal([]byte(invOut), &invRep); err != nil {
+		t.Fatalf("parse invite: %v\n%s", err, invOut)
+	}
+	if !strings.HasPrefix(invRep.InviteCode, "TRNINV1-") || !strings.Contains(invRep.HarnessPrompt, invRep.InviteCode) {
+		t.Fatalf("invalid invite output: %+v", invRep)
+	}
+
+	// 4. Remote worker redeems the one-line invite in a single step.
+	redeemOut, err := runIn(workerHome, "node", "redeem", invRep.InviteCode, "--port", "17443", "--no-service", "--no-setup", "--no-easytier", "--json")
+	if err != nil {
+		t.Fatalf("node redeem: %v\n%s", err, redeemOut)
+	}
+
+	// Start remote worker node daemon.
+	workerNode := exec.Command(bin, "node", "run")
+	workerNode.Env = append(os.Environ(), "TENREIN_HOME="+workerHome)
+	nodeBuf := &syncBuf{}
+	workerNode.Stdout, workerNode.Stderr = nodeBuf, nodeBuf
+	if err := workerNode.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = workerNode.Process.Signal(os.Interrupt)
+		_ = workerNode.Wait()
+		if t.Failed() {
+			t.Logf("worker node log:\n%s", nodeBuf.String())
+		}
+	})
+
+	// Wait until controller sees worker-1 ONLINE over mTLS.
+	deadline := time.Now().Add(10 * time.Second)
+	online := false
+	for time.Now().Before(deadline) {
+		out, err := runIn(ctlHome, "node", "list", "--json")
+		if err == nil && strings.Contains(out, `"worker-1"`) && strings.Contains(out, `"ONLINE"`) {
+			online = true
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !online {
+		out, _ := runIn(ctlHome, "node", "list")
+		t.Fatalf("controller did not see worker-1 ONLINE over mTLS:\n%s", out)
+	}
+
+	// Single-instance check: starting a second node daemon in workerHome must fail.
+	if out, err := runIn(workerHome, "node", "run"); err == nil {
+		t.Fatalf("second node instance should fail on same machine, got success:\n%s", out)
+	}
+
+	// 5. Self-awareness on worker: outside host vs inside `tenrein host`.
+	whoOut, err := runIn(workerHome, "whoami", "--json")
+	if err != nil {
+		t.Fatalf("worker whoami: %v\n%s", err, whoOut)
+	}
+	var whoWorker struct {
+		Controlled  bool   `json:"controlled"`
+		ControlMode string `json:"control_mode"`
+		SessionID   string `json:"session_id"`
+		MachineRole string `json:"machine_role"`
+		NodeRunning bool   `json:"node_running"`
+	}
+	_ = json.Unmarshal([]byte(whoOut), &whoWorker)
+	if whoWorker.MachineRole != "remote_node" || !whoWorker.NodeRunning || whoWorker.Controlled {
+		t.Fatalf("unexpected unmanaged worker whoami: %+v", whoWorker)
+	}
+
+	// Run `tenrein whoami --json` INSIDE `tenrein host` to prove controlled self-detection!
+	whoFile := filepath.Join(base, "hosted_whoami.json")
+	hostCmd := exec.Command(bin, "host", "--", "/bin/sh", "-c", bin+" whoami --json > "+whoFile)
+	hostCmd.Env = append(os.Environ(), "TENREIN_HOME="+workerHome)
+	ptmx, err := pty.StartWithSize(hostCmd, &pty.Winsize{Cols: 100, Rows: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ptmx.Close()
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			if _, err := ptmx.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	if err := hostCmd.Wait(); err != nil {
+		t.Fatalf("hosted whoami wait: %v", err)
+	}
+	rawHosted, err := os.ReadFile(whoFile)
+	if err != nil {
+		t.Fatalf("read hosted whoami: %v", err)
+	}
+	var whoHosted struct {
+		Controlled  bool   `json:"controlled"`
+		ControlMode string `json:"control_mode"`
+		SessionID   string `json:"session_id"`
+		MachineRole string `json:"machine_role"`
+		NodeRunning bool   `json:"node_running"`
+	}
+	if err := json.Unmarshal(rawHosted, &whoHosted); err != nil {
+		t.Fatalf("parse hosted whoami: %v\n%s", err, rawHosted)
+	}
+	if !whoHosted.Controlled || whoHosted.ControlMode != "host" || whoHosted.SessionID == "" || whoHosted.MachineRole != "remote_node" || !whoHosted.NodeRunning {
+		t.Fatalf("expected controlled remote_node inside host, got: %+v", whoHosted)
+	}
+}

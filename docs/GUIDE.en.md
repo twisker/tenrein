@@ -52,17 +52,24 @@ irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 |
 $env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-### Option B: Let Your AI Harness Install, Mesh & Connect Automatically (Agent Skills Suite)
+### Option B: Let Your AI Harness Manage the Whole Lifecycle (Built-in Agent Skills)
 
-This repo ships a suite of 3 standard bilingual Agent Skills compatible with Claude Code, Codex, Antigravity (`agy`), and Gemini CLI:
+This repo ships bilingual standard Agent Skills compatible with Claude Code, Codex, Antigravity (`agy`), and Gemini CLI. The unified `tenrein` skill is embedded right inside the `tenrein` binary (`tenrein setup --yes` installs it automatically into all detected harnesses, or run `tenrein skill install` anytime):
 
 | Skill | Scope | Files |
 |---|---|---|
-| `install-tenrein` | Zero-friction install & single-machine auto-setup (shims, hooks, login daemon) | [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
-| `tenrein-mesh` | Mesh networking control (EasyTier auto-install & background service, custom relays, LAN-only mode, `NODE_OFFLINE` triage) | [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
-| `tenrein-connect` | Main controller connection & trust management (root key init/backup, online/offline pairing, secondary controllers, scoped certs & revocation) | [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
+| ⭐ `tenrein` (Unified, Recommended) | **Full 5-step lifecycle**: one-click install → start & mesh as Main Controller (with backup reminder) → generate 1-line remote invite → remote harness one-step redeem → `whoami` self-awareness (controlled status + controller/remote role) | [EN](../skills/tenrein/SKILL.md) / [中文](../skills/tenrein/SKILL.zh-CN.md) |
+| `install-tenrein` | Standalone: zero-friction install & single-machine auto-setup | [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
+| `tenrein-mesh` | Standalone: mesh networking control (EasyTier background service, custom relays, LAN-only, `NODE_OFFLINE` triage) | [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
+| `tenrein-connect` | Standalone: main controller connection, 1-line invite / 2-step pairing, scoped certs & revocation | [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
 
-Copy `skills/*` into your harness skills directory or point your AI harness directly at the raw GitHub `SKILL.md` URLs.
+#### End-to-End 5-Step Harness Workflow
+
+1. **Install via Skill**: Ask your harness to load `skills/tenrein/SKILL.md` and install TenRein.
+2. **Start & Mesh as Main Controller**: Tell a harness on your controller machine *"start TenRein and set up the mesh"* → runs `tenrein setup --yes --controller`, initializes the single `tenrein node` daemon, root key, and EasyTier mesh, and reminds you to back up `root.key.json` and your EasyTier credentials.
+3. **Generate One-Line Remote Invite**: Ask the controller harness for a one-line remote join command → runs `tenrein node invite --name <remote-name>`, producing a ready-to-paste harness prompt & `tenrein node redeem TRNINV1-...` command (the root private key never leaves the controller).
+4. **One-Step Remote Onboarding**: Paste that line into a remote harness → auto-installs TenRein if missing and runs `tenrein node redeem TRNINV1-...`, setting up EasyTier, leaf certs, roster, shims/hooks, and mTLS daemon automatically.
+5. **Self-Awareness & Single-Instance Guarantee**: Any harness can run `tenrein whoami --json` to know whether it is currently controlled by TenRein (`controlled`, `control_mode`, `session_id`) and whether it sits on the Main Controller (`controller`) or a remote machine (`remote_node`). Each machine runs at most one `tenrein node` daemon (enforced by `node.sock` + idempotent `root.key.json`), while any number of stateless UI consoles (`tui`/`desktop`/`web`) can attach simultaneously.
 
 ### Option C: Build from Source + Auto-Setup
 
@@ -146,6 +153,28 @@ TenRein uses **no central server**: each machine runs its own `tenrein node`, co
 Suppose you have:
 - **Controller (Laptop)**: holds the encrypted root key and runs `trn tui`;
 - **Node A (macOS)**, **Node B (Windows)**, **Node C (Linux server)**: machines running AI harnesses.
+
+### Fast Path: One-Line Zero-Round-Trip Mesh Setup (Recommended)
+
+Instead of configuring EasyTier and exchanging pairing codes manually, run just 3 commands:
+
+```sh
+# 1. On your Main Controller (idempotent — preserves any existing root key):
+tenrein setup --yes --controller
+tenrein key export -o ~/tenrein-root-backup.json    # Back up your root key!
+
+# 2. On your Main Controller, generate a 1-line invite for a remote machine:
+tenrein node invite --name worker-1
+
+# 3. Paste the single line (or harness prompt) on the remote machine:
+tenrein node redeem TRNINV1-...
+```
+
+Verify role & control status anytime with `tenrein whoami` (or `tenrein whoami --json`).
+
+---
+
+### Manual Step-by-Step Setup (Advanced)
 
 ### Step 1: Set up the EasyTier virtual mesh
 
@@ -507,8 +536,10 @@ Nodes expose live aggregate status feeds for physical desk indicator lights:
 All commands support `--json`. Instance `<id>` supports fuzzy cross-node matching (`node-b/codex@proj-x`, `codex@proj-x`, or ID prefix).
 
 ```sh
-# Zero-Config Setup & Configuration
-trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
+# Self-Awareness, Zero-Config Setup, Skills & Configuration
+trn whoami                     # Report whether this harness is controlled + controller/remote role
+trn setup [--yes] [--detect] [--mesh] [--controller] [--no-skill] [--no-easytier]
+trn skill install [--dir <d>]  # Install built-in unified AI harness skill
 trn config show | set <key> <value> | edit
 trn net install-easytier [--version latest]
 trn net install-service | uninstall-service
@@ -529,6 +560,8 @@ trn net status
 # Node Management
 trn node run [-v]
 trn node install-service | uninstall-service
+trn node invite [--name <n>] [--ttl 5y] [--addr <ip:port>]
+trn node redeem <TRNINV1-...> [--name <n>] [--port <p>]
 trn node join [--name <n>] [--port 7434] [--complete <TRNACK1-...>]
 trn node approve <TRN1-...> [--addr <ip:port>] [--offline]
 trn node list

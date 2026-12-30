@@ -8,12 +8,13 @@ description: 控制 TenRein（十驾）主控制器的初始化、节点配对�
 当用户要求**把本机连上主控制器、初始化主控机、批准节点加入、给新笔记本或手机授权控制、限制设备权限、吊销丢失设备证书或移除退役节点**时，使用本 Skill。
 
 > 联动 Skill：
+> - **全流程统一技能（推荐）**：`skills/tenrein/SKILL.zh-CN.md`
 > - 安装 TenRein：`skills/install-tenrein/SKILL.zh-CN.md`
 > - 配置 EasyTier 虚拟内网或局域网：`skills/tenrein-mesh/SKILL.zh-CN.md`
 
 ## 核心原则
 
-1. **先探测再动手**：先执行 `tenrein doctor --json` 检查 `pki`、`roster`、`network`、`node` 状态，跳过已完成步骤。
+1. **先探测再动手**：先执行 `tenrein whoami --json`（及 `tenrein doctor --json`）确认当前 harness 是否受控、本机角色是 `controller` / `remote_node` / `standalone`，跳过已完成步骤。
 2. **只问绝对必要的信息**：
    - **根密钥口令**：初始化主控时询问是否设置保护口令（若用户希望完全免交互，才使用 `--no-passphrase`）。
    - **配对码（`TRN1-...`）**：批准远端节点时，仅向用户索要该节点生成的配对码（或若本机可通过 SSH 直连，可自动读取）。
@@ -37,9 +38,22 @@ description: 控制 TenRein（十驾）主控制器的初始化、节点配对�
 
 ---
 
-## 流程 2：将工作节点连接到主控制器（配对）
+## 流程 2：将工作节点连接到主控制器
 
-### 在工作节点上：
+### 推荐方式（一行指令一步入网，无需来回拷贝）：
+1. **在主控制器上生成一行邀请**：
+   ```sh
+   tenrein node invite --name <远程机器名> --json
+   ```
+   将输出的 `harness_prompt`（或 `tenrein node redeem TRNINV1-...` 命令）直接发给远程机器或远程 AI Harness。
+2. **在远程机器 / 远程 Harness 上执行**：
+   ```sh
+   tenrein node redeem "TRNINV1-..." --json
+   ```
+   自动完成证书落地、签名名册同步、EasyTier 安装与后台服务、shim/hook/技能安装以及 mTLS 守护进程启动。执行 `tenrein whoami --json` 验证 `machine_role` 为 `remote_node`。
+
+### 备选方式（两步交互配对）：
+#### 在工作节点上：
 1. 确认已加入同一 EasyTier 网络或局域网（`tenrein net status --json`；否则先执行 `skills/tenrein-mesh/SKILL.zh-CN.md`）。
 2. 发起配对（节点名默认取主机名，无需询问）：
    ```sh

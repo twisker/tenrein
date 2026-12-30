@@ -8,12 +8,13 @@ description: Control how a machine connects to, pairs with, or acts as a TenRein
 Use this skill whenever the user asks to **connect this machine to a main controller, initialize a controller, pair/approve a node, add a second laptop or phone controller, restrict permissions, revoke a lost device, or remove a node** in TenRein.
 
 > Related skills:
+> - **All-in-one unified skill (recommended)**: `skills/tenrein/SKILL.md`
 > - Installing TenRein: `skills/install-tenrein/SKILL.md`
 > - Setting up EasyTier / LAN networking first: `skills/tenrein-mesh/SKILL.md`
 
 ## Core Rules
 
-1. **Detect role automatically**: Run `tenrein doctor --json` first to check `pki`, `roster`, `network`, and `node` state so you never repeat completed steps.
+1. **Detect role automatically**: Run `tenrein whoami --json` (and `tenrein doctor --json`) first to know whether this harness is controlled, whether this machine is `controller` / `remote_node` / `standalone`, and skip completed steps.
 2. **Only ask strictly required info**:
    - **Root key passphrase**: ask once if the user wants passphrase encryption (default: interactive prompt or `--no-passphrase` if the user asks for unattended setup).
    - **Pairing code (`TRN1-...`)**: when approving a remote node, ask ONLY for the pairing code printed on that node (unless you also have SSH access to fetch it).
@@ -40,7 +41,20 @@ Use this skill whenever the user asks to **connect this machine to a main contro
 
 ## Workflow 2: Connect a Worker Node to the Main Controller
 
-### On the Worker Node:
+### Recommended (Zero Round-Trip — One-Line Invite):
+1. **On the Main Controller**:
+   ```sh
+   tenrein node invite --name <REMOTE_NAME> --json
+   ```
+   Hand the printed `harness_prompt` (or `tenrein node redeem TRNINV1-...` command) to the remote machine or remote AI harness.
+2. **On the Remote Machine / Remote Harness**:
+   ```sh
+   tenrein node redeem "TRNINV1-..." --json
+   ```
+   This single step installs certs, signed roster, EasyTier config & service, shims/hooks/skills, and restarts `tenrein node` into mTLS mode automatically. Verify with `tenrein whoami --json` (`machine_role: "remote_node"`).
+
+### Alternative (2-Step Interactive Pairing):
+#### On the Worker Node:
 1. Ensure the node is on the same mesh/LAN as the controller (`tenrein net status --json`). If not, follow `skills/tenrein-mesh/SKILL.md` first.
 2. Start pairing:
    ```sh

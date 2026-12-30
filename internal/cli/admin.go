@@ -81,6 +81,7 @@ func nodeCmd() *cobra.Command {
 	}
 	cmd.AddCommand(run, svc, unsvc)
 	cmd.AddCommand(nodeMeshCmds()...)
+	cmd.AddCommand(nodeInviteCmds()...)
 	return cmd
 }
 

@@ -52,17 +52,24 @@ irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 |
 $env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-### 方式 B：让你的 AI Harness 自行安装、组网与连接主控制器（Agent Skills 套件）
+### 方式 B：让你的 AI Harness 全流程自主管理（内置 Agent Skills）
 
-仓库内置一套 3 个标准 Agent Skills（中英双语），兼容 Claude Code、Codex、Antigravity（`agy`）、Gemini CLI 等：
+仓库内置一套中英双语标准 Agent Skills，兼容 Claude Code、Codex、Antigravity（`agy`）、Gemini CLI 等，且统一技能已直接内嵌在 `tenrein` 二进制中（`tenrein setup --yes` 会自动安装到本机检测到的所有 Harness，也可随时执行 `tenrein skill install`）：
 
 | Skill | 适用场景 | 文档 |
 |---|---|---|
-| `install-tenrein` | 一键傻瓜式安装与单机初始化（自动探测 harness、配 shim/hooks/自启）| [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
-| `tenrein-mesh` | 去中心化组网控制（EasyTier 一键下载与后台常驻服务、自建中继、纯局域网切换、`NODE_OFFLINE` 排障）| [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
-| `tenrein-connect` | 主控制器连接与信任管理（根密钥初始化/备份、节点在线/离线配对、换电脑新增控制端、最小权限证书与吊销）| [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
+| ⭐ `tenrein`（统一技能，推荐） | **完整 5 步闭环**：一键安装 → 主控开启并组网（含凭证备份提醒）→ 生成一行远程接入指令 → 远端 harness 一步入网受控 → `whoami` 自我感知（受控状态 + 主控/远程角色）| [EN](../skills/tenrein/SKILL.md) / [中文](../skills/tenrein/SKILL.zh-CN.md) |
+| `install-tenrein` | 独立：一键傻瓜式安装与单机初始化 | [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
+| `tenrein-mesh` | 独立：去中心化组网控制（EasyTier 后台服务、中继、局域网、`NODE_OFFLINE` 排障）| [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
+| `tenrein-connect` | 独立：主控制器连接、一行邀请/两步配对、最小权限证书与吊销 | [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
 
-将 `skills/` 下对应目录复制到 harness 的 skills 目录，或直接把 Skill 链接发给你的 AI 工具即可全流程托管。
+#### 典型 5 步 AI Harness 协同工作流
+
+1. **用技能安装**：让你的 Harness 加载 `skills/tenrein/SKILL.zh-CN.md` 安装 TenRein。
+2. **主控开启并组网**：在主控电脑上对 Harness 说「替我开启 TenRein 并组网」→ 自动执行 `tenrein setup --yes --controller`，初始化本机唯一的 `tenrein node` 守护进程、根密钥与 EasyTier 虚拟内网，并提醒备份 `root.key.json` 与 EasyTier 密钥。
+3. **一行指令拉远程入网**：在主控上对 Harness 说「生成一行指令让远程机器加入」→ 执行 `tenrein node invite --name <远程名>`，输出一行可直接粘贴给远端 Harness 的提示词与 `tenrein node redeem TRNINV1-...` 命令（根私钥永不离开主控）。
+4. **远端一步入网受控**：把这行指令发给远端机器的 Harness → 自动安装（若未装）并执行 `tenrein node redeem TRNINV1-...`，自动配好 EasyTier、证书、名册与 shim/hooks，立即出现在主控的 `trn ls` / `trn tui` / `trn desktop` / `trn web` 中。
+5. **自我感知与单实例保证**：任意 Harness 执行 `tenrein whoami --json` 即可得知自己是否处于 TenRein 托管下（`controlled: true/false`, `control_mode: host|tmux|none`）以及所在机器的角色（`controller` / `remote_node` / `secondary_controller` / `standalone`）。每台机器仅允许运行唯一一个 `tenrein node` 实例（由 `node.sock` 独占锁与幂等 `root.key.json` 保护），但可以同时打开任意多个无状态控制界面。
 
 ### 方式 C：从源码构建 + 一键初始化
 
@@ -148,6 +155,28 @@ TenRein **不需要中心服务器**：每台机器运行自己的 `tenrein node
 假设你有：
 - **主控电脑（Laptop）**：持有离线根密钥，用于日常打开 `trn tui`；
 - **节点 A（macOS）**、**节点 B（Windows）**、**节点 C（Linux 云服务器）**：跑 AI harness 的机器。
+
+### 快捷方式：一行指令零往返组网（推荐）
+
+如果不希望手工逐台配 EasyTier 再来回拷贝配对码，直接用以下 3 条命令即可完成全流程：
+
+```sh
+# 1. 在主控制器机器上一次性初始化根密钥 + EasyTier + 后台服务（幂等安全）
+tenrein setup --yes --controller
+tenrein key export -o ~/tenrein-root-backup.json    # 备份根密钥！
+
+# 2. 在主控制器上为远端机器生成「一行接入指令」（不含根私钥）
+tenrein node invite --name worker-1
+
+# 3. 把输出的一行命令（或提示词）粘贴到远端机器 / 远端 Harness：
+tenrein node redeem TRNINV1-...
+```
+
+完成后，在任意机器执行 `tenrein whoami` 即可查看自身角色（`controller` / `remote_node`）与是否被 TenRein 控制。
+
+---
+
+### 手动分步方式（进阶 / 精细控制）
 
 ### 步骤 1：配置 EasyTier 虚拟内网
 
@@ -514,8 +543,10 @@ trn show <gui-id> --save-screenshot window.png
 所有命令支持 `--json`。实例 `<id>` 支持跨节点模糊匹配（如 `node-b/codex@proj-x`、`codex@proj-x` 或 ID 前缀）。
 
 ```sh
-# 一键自动初始化与配置管理
-trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
+# 自我感知、一键初始化、技能与配置管理
+trn whoami                     # 查看本 harness 是否受控、本机是主控还是远程节点
+trn setup [--yes] [--detect] [--mesh] [--controller] [--no-skill] [--no-easytier]
+trn skill install [--dir <d>]  # 安装内置统一 AI Harness Skill
 trn config show | set <key> <value> | edit
 trn net install-easytier [--version latest]
 trn net install-service | uninstall-service
@@ -536,6 +567,8 @@ trn net status
 # 节点管理
 trn node run [-v]
 trn node install-service | uninstall-service
+trn node invite [--name <n>] [--ttl 5y] [--addr <ip:port>]
+trn node redeem <TRNINV1-...> [--name <n>] [--port <p>]
 trn node join [--name <n>] [--port 7434] [--complete <TRNACK1-...>]
 trn node approve <TRN1-...> [--addr <ip:port>] [--offline]
 trn node list

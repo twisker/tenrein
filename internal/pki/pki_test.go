@@ -229,3 +229,40 @@ func TestPairEncodeDecode(t *testing.T) {
 		t.Fatalf("decoded = %+v", got)
 	}
 }
+
+func TestInviteEncodeDecode(t *testing.T) {
+	root, _ := GenerateRoot()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	certPEM, cert, err := root.IssueCert(pub, Claims{Role: RoleNode, DeviceName: "gpu-1"}, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, _ := ExtractClaims(cert)
+	keyPEM, _ := EncodePrivKeyPEM(priv)
+	r, _ := NewRoster(root)
+	r.UpsertNode(RosterNode{ID: Fingerprint(pub), Name: "gpu-1", PubKey: base64.StdEncoding.EncodeToString(pub), CertID: claims.ID})
+	r.Version++
+	_ = r.Sign(root)
+
+	inv := InviteBundle{
+		NodeName:      "gpu-1",
+		NodeKeyPEM:    string(keyPEM),
+		NodeCertPEM:   string(certPEM),
+		RootCertPEM:   string(root.CertPEM),
+		Bundle:        RosterBundle{Roster: *r},
+		NetworkName:   "tenrein-net1",
+		NetworkSecret: "sec123",
+		CreatedAt:     time.Now().UTC(),
+	}
+	code, err := inv.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeInvite(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NodeName != "gpu-1" || got.NetworkName != "tenrein-net1" || got.Bundle.Roster.Version != 2 {
+		t.Fatalf("decoded invite = %+v", got)
+	}
+}

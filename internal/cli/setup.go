@@ -95,11 +95,17 @@ type SetupReport struct {
 	ConfigPath       string   `json:"config_path"`
 	ShimsInstalled   []string `json:"shims_installed,omitempty"`
 	HooksInstalled   []string `json:"hooks_installed,omitempty"`
+	SkillsInstalled  []string `json:"skills_installed,omitempty"`
 	ServiceInstalled string   `json:"service_installed,omitempty"`
 	EasyTierPath     string   `json:"easytier_config,omitempty"`
 	EasyTierNet      string   `json:"easytier_network,omitempty"`
 	EasyTierSecret   string   `json:"easytier_secret,omitempty"`
+	EasyTierService  string   `json:"easytier_service,omitempty"`
 	RootKeyID        string   `json:"root_key_id,omitempty"`
+	RootKeyPath      string   `json:"root_key_path,omitempty"`
+	RootKeyExisted   bool     `json:"root_key_existed,omitempty"`
+	ControllerNodeID string   `json:"controller_node_id,omitempty"`
+	BackupReminder   []string `json:"backup_reminder,omitempty"`
 	Warnings         []string `json:"warnings,omitempty"`
 }
 
@@ -110,6 +116,8 @@ func setupCmd() *cobra.Command {
 		noService  bool
 		noShims    bool
 		noHooks    bool
+		noSkill    bool
+		noEasyTier bool
 		withMesh   bool
 		asCtrl     bool
 		nodeName   string
@@ -189,36 +197,62 @@ func setupCmd() *cobra.Command {
 
 			// 4. Optional multi-machine mesh auto-setup (EasyTier + PKI).
 			if withMesh || asCtrl || netName != "" {
-				ctx, cancel := signalContext()
-				if !probe.HasEasyTier {
-					if _, ierr := netx.InstallEasyTier(ctx, "latest"); ierr != nil {
-						rep.Warnings = append(rep.Warnings, "EasyTier auto-install failed (you can install manually or run `tenrein net install-easytier`): "+ierr.Error())
+				if !noEasyTier {
+					ctx, cancel := signalContext()
+					if !probe.HasEasyTier {
+						if _, ierr := netx.InstallEasyTier(ctx, "latest"); ierr != nil {
+							rep.Warnings = append(rep.Warnings, "EasyTier auto-install failed (you can install manually or run `tenrein net install-easytier`): "+ierr.Error())
+						}
 					}
-				}
-				cancel()
-				tomlStr, resolved, gerr := netx.GenerateEasyTierTOML(netx.InitParams{
-					Hostname:      cfg.Node.Name,
-					NetworkName:   netName,
-					NetworkSecret: netSecret,
-				})
-				if gerr == nil {
-					if werr := os.WriteFile(paths.NetConfigFile(), []byte(tomlStr), 0o600); werr == nil {
-						rep.EasyTierPath = paths.NetConfigFile()
-						rep.EasyTierNet = resolved.NetworkName
-						rep.EasyTierSecret = resolved.NetworkSecret
-						cfg.Network.Provider = "easytier"
-						cfg.Network.NetworkName = resolved.NetworkName
-						cfg.Network.NetworkSecret = resolved.NetworkSecret
-						cfg.Network.Peers = resolved.Peers
-						_ = config.Save(cfg)
+					cancel()
+					// Preserve existing EasyTier network credentials on re-run unless overridden.
+					useNetName := netName
+					useNetSecret := netSecret
+					if useNetName == "" && cfg.Network.NetworkName != "" {
+						useNetName = cfg.Network.NetworkName
+						useNetSecret = cfg.Network.NetworkSecret
 					}
-				}
-				if asCtrl && !probe.HasRootKey {
-					if root, rerr := pki.GenerateRoot(); rerr == nil {
-						if serr := pki.SaveRoot(paths.RootKeyFile(), paths.RootCertFile(), root, ""); serr == nil {
-							if r, nerr := pki.NewRoster(root); nerr == nil {
-								_ = pki.SaveRosterBundle(paths.RosterFile(), &pki.RosterBundle{Roster: *r, AddrClaims: map[string]pki.AddrClaim{}})
+					tomlStr, resolved, gerr := netx.GenerateEasyTierTOML(netx.InitParams{
+						Hostname:      cfg.Node.Name,
+						NetworkName:   useNetName,
+						NetworkSecret: useNetSecret,
+					})
+					if gerr == nil {
+						if werr := os.WriteFile(paths.NetConfigFile(), []byte(tomlStr), 0o600); werr == nil {
+							rep.EasyTierPath = paths.NetConfigFile()
+							rep.EasyTierNet = resolved.NetworkName
+							rep.EasyTierSecret = resolved.NetworkSecret
+							cfg.Network.Provider = "easytier"
+							cfg.Network.NetworkName = resolved.NetworkName
+							cfg.Network.NetworkSecret = resolved.NetworkSecret
+							cfg.Network.Peers = resolved.Peers
+							_ = config.Save(cfg)
+							if !noService {
+								if etBin, err := netx.FindEasyTierBin("easytier-core"); err == nil {
+									if msg, err := installEasyTierService(etBin, paths.NetConfigFile()); err != nil {
+										rep.Warnings = append(rep.Warnings, "EasyTier service: "+err.Error()+" (run `sudo tenrein net install-service` if elevation is required)")
+									} else {
+										rep.EasyTierService = msg
+									}
+								}
 							}
+						}
+					}
+				}
+				if asCtrl {
+					rep.RootKeyPath = paths.RootKeyFile()
+					if probe.HasRootKey {
+						rep.RootKeyExisted = true
+						if rb, err := pki.LoadRosterBundle(paths.RosterFile()); err == nil && rb.Roster.RootPubKey != "" {
+							if raw, err := base64.StdEncoding.DecodeString(rb.Roster.RootPubKey); err == nil {
+								rep.RootKeyID = pki.Fingerprint(ed25519.PublicKey(raw))
+							}
+						}
+						rep.Warnings = append(rep.Warnings, "Existing root key preserved (single controller identity per machine): "+paths.RootKeyFile())
+					} else if root, rerr := pki.GenerateRoot(); rerr == nil {
+						if serr := pki.SaveRoot(paths.RootKeyFile(), paths.RootCertFile(), root, ""); serr == nil {
+							r, nerr := pki.NewRoster(root)
+							// Issue admin controller device certificate.
 							pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 							if certPEM, cert, cerr := root.IssueCert(pub, pki.Claims{Role: pki.RoleController, DeviceName: cfg.Node.Name, Scopes: []string{"admin"}}, 365*24*time.Hour); cerr == nil {
 								claims, _ := pki.ExtractClaims(cert)
@@ -230,13 +264,59 @@ func setupCmd() *cobra.Command {
 									NotBefore: cert.NotBefore, NotAfter: cert.NotAfter, IssuedAt: time.Now().UTC(),
 								})
 							}
+							// Also issue this controller's own node certificate and add it to the signed Roster
+							// so remote nodes immediately recognize the controller over mTLS.
+							npub, npriv, _ := ed25519.GenerateKey(rand.Reader)
+							if ncertPEM, ncert, cerr := root.IssueCert(npub, pki.Claims{Role: pki.RoleNode, DeviceName: cfg.Node.Name}, 5*365*24*time.Hour); cerr == nil {
+								nclaims, _ := pki.ExtractClaims(ncert)
+								nkeyPEM, _ := pki.EncodePrivKeyPEM(npriv)
+								_ = os.WriteFile(paths.NodeKeyFile(), nkeyPEM, 0o600)
+								_ = os.WriteFile(paths.NodeCertFile(), ncertPEM, 0o600)
+								_ = pki.SaveIssuedRecord(paths.IssuedCertsDir(), pki.IssuedRecord{
+									Claims: *nclaims, PubKey: base64.StdEncoding.EncodeToString(npub),
+									NotBefore: ncert.NotBefore, NotAfter: ncert.NotAfter, IssuedAt: time.Now().UTC(),
+								})
+								nodeID := pki.Fingerprint(npub)
+								rep.ControllerNodeID = nodeID
+								if nerr == nil {
+									r.UpsertNode(pki.RosterNode{
+										ID:     nodeID,
+										Name:   cfg.Node.Name,
+										PubKey: base64.StdEncoding.EncodeToString(npub),
+										CertID: nclaims.ID,
+									})
+									r.Version++
+									_ = r.Sign(root)
+								}
+							}
+							if nerr == nil {
+								_ = pki.SaveRosterBundle(paths.RosterFile(), &pki.RosterBundle{Roster: *r, AddrClaims: map[string]pki.AddrClaim{}})
+							}
 							rep.RootKeyID = root.ID()
 						}
+					}
+					rep.BackupReminder = append(rep.BackupReminder,
+						"Back up root trust key: "+paths.RootKeyFile()+" (run `tenrein key export -o ~/tenrein-root-backup.json`)",
+					)
+					if rep.EasyTierNet != "" {
+						rep.BackupReminder = append(rep.BackupReminder,
+							fmt.Sprintf("Back up EasyTier mesh credentials: network=%s secret=%s (%s)", rep.EasyTierNet, rep.EasyTierSecret, rep.EasyTierPath),
+						)
 					}
 				}
 			}
 
-			// 5. Register login daemon so TenRein starts automatically.
+			// 5. Install unified AI harness skill into detected harness skill dirs.
+			if !noSkill {
+				isolated := os.Getenv(paths.EnvHome) != ""
+				if installed, serr := installUnifiedSkills("", isolated); serr != nil {
+					rep.Warnings = append(rep.Warnings, "skill install: "+serr.Error())
+				} else {
+					rep.SkillsInstalled = installed
+				}
+			}
+
+			// 6. Register login daemon so TenRein starts automatically (single instance per machine).
 			if !noService {
 				if msg, serr := installService(selfPath()); serr != nil {
 					rep.Warnings = append(rep.Warnings, "login service: "+serr.Error()+" (you can run `tenrein node run` manually)")
@@ -259,6 +339,8 @@ func setupCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&noService, "no-service", false, "do not install/start the login service")
 	cmd.Flags().BoolVar(&noShims, "no-shims", false, "skip installing shims")
 	cmd.Flags().BoolVar(&noHooks, "no-hooks", false, "skip installing hooks")
+	cmd.Flags().BoolVar(&noSkill, "no-skill", false, "skip installing the unified TenRein AI harness skill")
+	cmd.Flags().BoolVar(&noEasyTier, "no-easytier", false, "skip EasyTier download/configuration when initializing controller/mesh")
 	cmd.Flags().BoolVar(&withMesh, "mesh", false, "also install & configure EasyTier virtual mesh")
 	cmd.Flags().BoolVar(&asCtrl, "controller", false, "initialize this machine as the multi-machine controller (root key + EasyTier)")
 	cmd.Flags().StringVar(&nodeName, "name", "", "override inferred node name")
@@ -281,15 +363,27 @@ func printSetupSummary(rep SetupReport, lang i18n.Lang) {
 		fmt.Printf("  配置文件：   %s（节点名：%s）\n", rep.ConfigPath, rep.Probe.InferredName)
 		fmt.Printf("  已装入口替换：%s\n", orNone(rep.ShimsInstalled))
 		fmt.Printf("  已装 Hooks： %s\n", orNone(rep.HooksInstalled))
+		if len(rep.SkillsInstalled) > 0 {
+			fmt.Printf("  已装技能：   %s\n", strings.Join(rep.SkillsInstalled, ", "))
+		}
 		if rep.ServiceInstalled != "" {
-			fmt.Printf("  后台服务：   %s\n", rep.ServiceInstalled)
+			fmt.Printf("  后台服务：   %s（每台机器仅运行唯一一个主控守护实例）\n", rep.ServiceInstalled)
 		}
 		if rep.EasyTierPath != "" {
 			fmt.Printf("  EasyTier：   %s（网络：%s）\n", rep.EasyTierPath, rep.EasyTierNet)
-			fmt.Printf("  其他机器加入：tenrein setup --yes --mesh --net-name %q --net-secret %q\n", rep.EasyTierNet, rep.EasyTierSecret)
+			if rep.EasyTierService != "" {
+				fmt.Printf("  EasyTier服务：%s\n", rep.EasyTierService)
+			}
 		}
 		if rep.RootKeyID != "" {
-			fmt.Printf("  根密钥：     %s（建议导出备份：tenrein key export -o root-backup.json）\n", rep.RootKeyID)
+			fmt.Printf("  主控根密钥： %s（路径：%s）\n", rep.RootKeyID, rep.RootKeyPath)
+			fmt.Println("  生成远程一行接入指令：tenrein node invite --name <远程机器名>")
+		}
+		if len(rep.BackupReminder) > 0 {
+			fmt.Println("\n⚠ 【重要：请妥善离线备份以下隐私凭证】")
+			for _, b := range rep.BackupReminder {
+				fmt.Println("  • " + b)
+			}
 		}
 		for _, w := range rep.Warnings {
 			fmt.Println("  提示：" + w)
@@ -302,15 +396,27 @@ func printSetupSummary(rep SetupReport, lang i18n.Lang) {
 	fmt.Printf("  config:    %s (node name: %s)\n", rep.ConfigPath, rep.Probe.InferredName)
 	fmt.Printf("  shims:     %s\n", orNone(rep.ShimsInstalled))
 	fmt.Printf("  hooks:     %s\n", orNone(rep.HooksInstalled))
+	if len(rep.SkillsInstalled) > 0 {
+		fmt.Printf("  skills:    %s\n", strings.Join(rep.SkillsInstalled, ", "))
+	}
 	if rep.ServiceInstalled != "" {
-		fmt.Printf("  service:   %s\n", rep.ServiceInstalled)
+		fmt.Printf("  service:   %s (single daemon instance per machine)\n", rep.ServiceInstalled)
 	}
 	if rep.EasyTierPath != "" {
 		fmt.Printf("  EasyTier:  %s (network: %s)\n", rep.EasyTierPath, rep.EasyTierNet)
-		fmt.Printf("  other nodes: tenrein setup --yes --mesh --net-name %q --net-secret %q\n", rep.EasyTierNet, rep.EasyTierSecret)
+		if rep.EasyTierService != "" {
+			fmt.Printf("  ET svc:    %s\n", rep.EasyTierService)
+		}
 	}
 	if rep.RootKeyID != "" {
-		fmt.Printf("  root key:  %s (back up with `tenrein key export -o root-backup.json`)\n", rep.RootKeyID)
+		fmt.Printf("  root key:  %s (%s)\n", rep.RootKeyID, rep.RootKeyPath)
+		fmt.Println("  invite remote machine in 1 line: tenrein node invite --name <remote-name>")
+	}
+	if len(rep.BackupReminder) > 0 {
+		fmt.Println("\n⚠ IMPORTANT — Back up these private credentials offline:")
+		for _, b := range rep.BackupReminder {
+			fmt.Println("  • " + b)
+		}
 	}
 	for _, w := range rep.Warnings {
 		fmt.Println("  note: " + w)
