@@ -45,15 +45,24 @@
   button.btn:disabled { opacity: .45; cursor: not-allowed; }
   .empty { text-align: center; color: var(--muted); padding: 48px 16px; font-size: 14px; }
   .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #111827; border: 1px solid var(--border); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 50; max-width: 92vw; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
-  /* Detail sheet */
+  /* Detail sheet (mobile) / split right pane (desktop >= 820px) */
+  .layout { display: block; }
   #detail { display: none; position: fixed; inset: 0; z-index: 30; background: var(--bg); overflow-y: auto; }
   #detail .dhead { position: sticky; top: 0; background: rgba(15,17,23,.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   #detail .dbody { padding: 14px; max-width: 860px; margin: 0 auto 40px; }
-  pre.screen { background: #0a0c10; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.4; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 46vh; margin: 10px 0; }
+  pre.screen { background: #0a0c10; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.4; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 54vh; margin: 10px 0; }
   img.shot { width: 100%; border-radius: 10px; border: 1px solid var(--border); margin: 10px 0; background: #000; }
   .input-row { display: flex; gap: 8px; margin-top: 10px; }
   .input-row input { flex: 1; background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  @media (min-width: 820px) {
+    .layout { display: grid; grid-template-columns: 380px 1fr; gap: 14px; max-width: 1440px; margin: 0 auto; padding: 8px 14px 24px; align-items: start; }
+    main { padding: 0; max-width: none; margin: 0; }
+    #detail { display: block; position: sticky; top: 62px; inset: auto; z-index: 1; background: var(--card); border: 1px solid var(--border); border-radius: 12px; max-height: calc(100vh - 80px); }
+    #detail .dhead { background: var(--card); border-radius: 12px 12px 0 0; }
+    #btnBack { display: none; }
+    .card.selected { border-color: var(--accent); background: var(--card2); }
+  }
 </style>
 </head>
 <body>
@@ -71,11 +80,12 @@
   <span id="nodeStats" class="badge" style="margin-left:auto;"></span>
 </div>
 
+<div class="layout">
 <main id="list"></main>
 
 <div id="detail">
   <div class="dhead">
-    <button class="pill" onclick="closeDetail()">← <span id="tBack"></span></button>
+    <button class="pill" id="btnBack" onclick="closeDetail()">← <span id="tBack"></span></button>
     <div id="dTitle" class="name" style="flex:1;text-align:center;"></div>
     <button class="pill" onclick="refreshSnapshot()">↻</button>
   </div>
@@ -90,6 +100,7 @@
     <img id="dImg" class="shot" style="display:none;" alt="GUI screenshot">
     <pre id="dScreen" class="screen" style="display:none;"></pre>
   </div>
+</div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -191,7 +202,8 @@ function renderList() {
   let html = '';
   for (const i of insts) {
     const st = i.state.status;
-    const cls = st === 'BLOCKED_QUOTA' ? 'card quota' : (needsMe(st) ? 'card needs' : 'card');
+    let cls = st === 'BLOCKED_QUOTA' ? 'card quota' : (needsMe(st) ? 'card needs' : 'card');
+    if (i.id === currentID) cls += ' selected';
     const title = `${i.node_name}/${i.harness}@${i.project}`;
     const canApprove = (i.capabilities || []).includes('approve') && st === 'WAITING_APPROVAL';
     html += `<div class="${cls}" onclick="openDetail('${esc(i.id)}')">

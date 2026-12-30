@@ -39,6 +39,11 @@ func (n *Node) Handler(c Caller) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/ws", func(w http.ResponseWriter, r *http.Request) { n.serveWS(w, r, c) })
 	mux.HandleFunc("GET /v1/attach", func(w http.ResponseWriter, r *http.Request) { n.serveAttach(w, r, c) })
+	if n.lights != nil && c.Allows(ScopeRead) {
+		lh := n.lights.Handler()
+		mux.Handle("GET /v1/lights", lh)
+		mux.Handle("GET /v1/lights/ws", lh)
+	}
 	// Node-served mobile web UI (protected by the same mTLS caller identity, M4).
 	webH := webui.Handler(&nodeWebBackend{n: n, c: c}, "")
 	mux.Handle("GET /ui", webH)

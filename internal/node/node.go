@@ -21,6 +21,7 @@ import (
 	"github.com/twisker/tenrein/internal/account"
 	"github.com/twisker/tenrein/internal/config"
 	"github.com/twisker/tenrein/internal/gui"
+	"github.com/twisker/tenrein/internal/lights"
 	"github.com/twisker/tenrein/internal/localipc"
 	"github.com/twisker/tenrein/internal/notify"
 	"github.com/twisker/tenrein/internal/paths"
@@ -54,14 +55,15 @@ type inst struct {
 
 // Node is the daemon.
 type Node struct {
-	cfg   *config.Config
-	log   *slog.Logger
-	reg   *rulepack.Registry
-	st    *store.Store
-	accts *account.Store
-	ntf   *notify.Notifier
-	info  proto.NodeInfo
-	mesh  *meshState
+	cfg    *config.Config
+	log    *slog.Logger
+	reg    *rulepack.Registry
+	st     *store.Store
+	accts  *account.Store
+	ntf    *notify.Notifier
+	lights *lights.Hub
+	info   proto.NodeInfo
+	mesh   *meshState
 
 	mu        sync.Mutex
 	guiHelper *gui.Client
@@ -91,6 +93,7 @@ func New(cfg *config.Config, log *slog.Logger) (*Node, error) {
 		st:       st,
 		accts:    accts,
 		ntf:      notify.New(cfg.Notify, log),
+		lights:   lights.NewHub(cfg.Node.Name, cfg.Lights, log),
 		insts:    map[string]*inst{},
 		watching: map[string]bool{},
 		pending:  map[string][]proto.HookEvent{},
@@ -147,6 +150,13 @@ func (n *Node) Run(ctx context.Context) error {
 	go n.dshLoop(ctx)
 	go n.guiLoop(ctx)
 	go n.sweepLoop(ctx)
+	if n.cfg.Lights.Listen != "" {
+		go func() {
+			if err := n.lights.ServeLAN(ctx); err != nil {
+				n.log.Warn("lights listener", "err", err)
+			}
+		}()
+	}
 	go func() {
 		t := time.NewTicker(500 * time.Millisecond)
 		defer t.Stop()
@@ -340,6 +350,9 @@ func (n *Node) observe(id, summary string, step func(*state.Fuser) (state.Report
 	n.mu.Unlock()
 
 	if changed {
+		if n.lights != nil {
+			n.lights.Update(n.info.Name, n.List())
+		}
 		if eff.Status == state.BlockedQuota && n.accts != nil && snap.Account != "" {
 			n.accts.RecordQuotaBlock(snap.Adapter, snap.Account, eff.Extract["reset_at"])
 		}
