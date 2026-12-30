@@ -1,10 +1,10 @@
-# TenRein User Guide & Tutorial (v0.1)
+# TenRein User Guide & Tutorial (v0.2)
 
 > **驽马十驾，功在不舍。** — *Xunzi*
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.1 (M1 single-machine loop + M2 multi-machine decentralized mesh)**.
+This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.2 (M1 single-machine loop + M2 multi-machine decentralized mesh + M3 operational workflows)**.
 
 ---
 
@@ -19,11 +19,13 @@ This guide covers installing, configuring, meshing multiple machines, and operat
 7. [Entry-Point Shims](#7-entry-point-shims)
 8. [Hooks Integration](#8-hooks-integration)
 9. [Interactive TUI Console](#9-interactive-tui-console)
-10. [Complete CLI Reference](#10-complete-cli-reference)
-11. [Push Notifications](#11-push-notifications)
-12. [Configuration Reference (config.toml)](#12-configuration-reference-configtoml)
-13. [Custom Adapter Rule Packs](#13-custom-adapter-rule-packs)
-14. [Doctor, Troubleshooting & Uninstall](#14-doctor-troubleshooting--uninstall)
+10. [Operations: Account Switching, Cross-Harness Handoff & Batch Actions (v0.2)](#10-operations-account-switching-cross-harness-handoff--batch-actions-v02)
+11. [DeepSeek Harness, tmux Compatibility & Headless / Detach Mode (v0.2)](#11-deepseek-harness-tmux-compatibility--headless--detach-mode-v02)
+12. [Complete CLI Reference](#12-complete-cli-reference)
+13. [Push Notifications](#13-push-notifications)
+14. [Configuration Reference (config.toml)](#14-configuration-reference-configtoml)
+15. [Custom Adapter Rule Packs](#15-custom-adapter-rule-packs)
+16. [Doctor, Troubleshooting & Uninstall](#16-doctor-troubleshooting--uninstall)
 
 ---
 
@@ -285,7 +287,8 @@ Stronger signals hold for 2 seconds to prevent screen-frame flicker; deferred lo
 
 ### Attach Levels (`LVL`)
 
-- **B (Host-managed)**: started via shim; full snapshot, input, approve/deny, interrupt, and live attach.
+- **A (Local API)**: web-based harnesses accessed over local HTTP API (e.g. DeepSeek Harness). Supports state sync, message snapshots, approval, and sending messages.
+- **B (Host-managed / tmux)**: started via shim or discovered inside an existing tmux pane. Full snapshot, input, approve/deny, and interrupt; host sessions also support live attach and in-place account switching.
 - **C (Hook-only / read-only)**: started outside the shim; status and summary only.
 
 ---
@@ -324,11 +327,15 @@ Start with `trn tui` (optional `--lang en` or `--lang zh`). Connects to all node
 | Key | Action | Notes |
 |---|---|---|
 | `↑` / `k`, `↓` / `j` | Move selection | — |
+| `Space` | Toggle mark (`✓`) | Multi-select instances for batch approval (`A`) |
 | `a` / `d` | Approve / Deny | Sends state revision for optimistic concurrency |
+| `A` (Shift+A) | Batch approve | Approves all marked instances, or all `WAITING_APPROVAL` instances if none marked |
 | `i` | Send message | Bottom prompt (`Enter` sends, `Esc` cancels) |
 | `c` | Continue | Sends the pack's `continue` action |
 | `x` | Interrupt | Requires `y` confirmation |
 | `t` / `Enter` | Live attach | Works locally and remotely over mTLS; **`Ctrl-]`** detaches |
+| `s` | Switch account | Enter profile name (blank = recommended), confirm `y` to restart in place |
+| `h` | Handoff | Enter target harness (e.g. `codex` / `claude`), confirm `y` to spawn background session |
 | `/` | Filter | Live filter across node/project/harness/state/ID |
 | `v` | Switch view | Cycles: all (by node) → needs me → by project → by harness |
 | `?` | Help | Shows shortcuts in the bottom bar |
@@ -336,7 +343,84 @@ Start with `trn tui` (optional `--lang en` or `--lang zh`). Connects to all node
 
 ---
 
-## 10. Complete CLI Reference
+## 10. Operations: Account Switching, Cross-Harness Handoff & Batch Actions (v0.2)
+
+### Account Profiles & In-Place Switching (Scenario S3)
+
+Each node maintains local isolated config directories per harness (e.g. `CLAUDE_CONFIG_DIR` for Claude Code, `CODEX_HOME` for Codex). **Credentials remain strictly local and are never transmitted over the network.**
+
+```sh
+# 1. Create isolated profiles locally on the node and sign in
+tenrein account add claude --name work
+tenrein account add claude --name personal
+
+# 2. View profiles & quota availability (recommended ready profiles listed first)
+tenrein account list claude [--node mac-a]
+
+# 3. When an instance hits BLOCKED_QUOTA, switch and resume in place inside the same terminal
+trn switch mac-a/claude@proj-x personal
+# Or omit the profile name to use the node's top recommended available profile:
+trn switch mac-a/claude@proj-x
+
+# 4. Remove a profile (--purge also deletes its credential directory)
+tenrein account remove claude personal [--purge]
+```
+
+> Compliance note: Account switching is strictly manual and user-confirmed — TenRein does not perform unattended auto-rotation. Ensure your usage complies with each provider's Terms of Service.
+
+### Cross-Harness Handoff (Scenario S4)
+
+When all accounts for one harness are out of quota (or you want another tool to take over in the same workspace):
+
+```sh
+# Preview the generated task.md
+trn handoff mac-a/claude@proj-x --to codex --preview
+
+# Edit task.md in $EDITOR, confirm, and spawn a headless Codex session in the same cwd
+trn handoff mac-a/claude@proj-x --to codex --edit [--account work]
+```
+
+The handoff bundle is saved under `~/.tenrein/handoffs/<new-session-id>/` with:
+- `task.md` — context extracted from recent JSONL transcripts and terminal scrollback;
+- `git.txt` — branch, `git status --short`, and `git diff --stat`;
+- `context.json` — source node, directory, harness, account, and timestamp metadata.
+
+Attach anytime via `trn attach <new-id>` or `t` in the TUI.
+
+### Batch Operations
+
+```sh
+# Approve all waiting instances (or specific IDs / node)
+trn batch approve --all-waiting [--node mac-a]
+trn batch approve id1 id2 id3
+
+# Deny waiting instances
+trn batch deny --all-waiting
+
+# Send the same prompt to multiple idle instances
+trn batch send --text "run the full test suite and summarize" --all-idle
+```
+
+---
+
+## 11. DeepSeek Harness, tmux Compatibility & Headless / Detach Mode (v0.2)
+
+### DeepSeek Harness (`dsh`) Local API Adapter
+
+`tenrein node` polls `127.0.0.1:3080` every 5 seconds by default (configurable via `[node] dsh_addr`, or set `"off"` to disable). When `npx @deepseek-ai/dsh` is running locally, sessions appear automatically at **attach level A** with message snapshots, approval, and reply support.
+
+### Existing tmux Pane Compatibility Adapter
+
+When `tmux` is installed and `[node] tmux = true` (default), the node discovers recognised CLI harnesses (`claude`, `codex`, `gemini`, `agy`) running in tmux panes outside TenRein's shim, reading state via `capture-pane` and sending actions via `send-keys`.
+
+### Detach & Headless Sessions
+
+- Enable `[host] detach_on_hup = true` in `config.toml` to keep hosted harnesses alive in the background if you close the local terminal window (`SIGHUP`); reconnect anytime with `trn attach <id>`.
+- Start a headless managed session directly: `tenrein host --headless --dir /path/to/proj -- claude`.
+
+---
+
+## 12. Complete CLI Reference
 
 All commands support `--json`. Instance `<id>` supports fuzzy cross-node matching (`node-b/codex@proj-x`, `codex@proj-x`, or ID prefix).
 
@@ -374,6 +458,15 @@ trn watch
 trn history <id> [-n 50]
 trn audit [--node <name>] [-n 50]
 
+# Account Switching, Cross-Harness Handoff & Batch Actions
+trn account add <harness> --name <profile> [--env VAR] [--no-login]
+trn account list [harness] [--node <name>]
+trn account remove <harness> <name> [--purge]
+trn switch <id> [profile] [-y]
+trn handoff <id> --to <target-harness> [--account <profile>] [--edit] [--preview] [-y]
+trn batch approve|deny [--all-waiting] [--node <name>] [id...]
+trn batch send --text <msg> [--all-idle] [--node <name>] [id...]
+
 # Shims, Hooks, Adapters, Notifications & Ops
 trn shim install <harness...> | uninstall [harness...] | list | doctor
 trn hook install <harness> | uninstall <harness>
@@ -389,7 +482,7 @@ trn version
 
 ---
 
-## 11. Push Notifications
+## 13. Push Notifications
 
 Notifications are pushed **directly from each node**, independent of whether a controller is online:
 
@@ -409,7 +502,7 @@ trn notify test
 
 ---
 
-## 12. Configuration Reference (`config.toml`)
+## 14. Configuration Reference (`config.toml`)
 
 Path: `~/.tenrein/config.toml` (Windows: `%APPDATA%\tenrein\config.toml`; override with `TENREIN_HOME`).
 
@@ -418,10 +511,13 @@ Path: `~/.tenrein/config.toml` (Windows: `%APPDATA%\tenrein\config.toml`; overri
 name = "mac-a"
 stall_minutes = 10            # mark RUNNING as STALLED after N quiet minutes (0 disables)
 history_days = 7
+tmux = true                   # discover existing tmux panes running recognised harnesses
+dsh_addr = "127.0.0.1:3080"   # DeepSeek Harness local API address ("off" to disable)
 
 [host]
 scrollback = 5000
 busy_policy = "queue"         # queue | reject
+detach_on_hup = false         # keep running in background if local terminal closes (SIGHUP)
 
 [network]
 provider = "easytier"         # easytier | manual
@@ -446,9 +542,9 @@ lang = "auto"                 # auto | en | zh
 
 ---
 
-## 13. Custom Adapter Rule Packs
+## 15. Custom Adapter Rule Packs
 
-Built-in packs: `claude`, `codex`, `gemini`, `agy`, `generic`. Place custom `.yaml` files in `~/.tenrein/adapters/` to add harnesses or override built-ins:
+Built-in packs: `claude`, `codex`, `gemini`, `agy`, `dsh`, `generic`. Place custom `.yaml` files in `~/.tenrein/adapters/` to add harnesses or override built-ins:
 
 ```sh
 trn adapter list
@@ -460,7 +556,7 @@ Packs declare `detect`, `hooks`, `screen`, `screen_rules` (`any`/`all`/`none`/`t
 
 ---
 
-## 14. Doctor, Troubleshooting & Uninstall
+## 16. Doctor, Troubleshooting & Uninstall
 
 ### Diagnostics
 

@@ -1,10 +1,10 @@
-# TenRein（十驾）使用指南与教程（v0.1）
+# TenRein（十驾）使用指南与教程（v0.2）
 
 > **驽马十驾，功在不舍。** ——《荀子·劝学》
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-本文档介绍如何安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.1（M1 单机闭环 + M2 多机去中心化）**的全部功能。
+本文档介绍如何安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.2（M1 单机闭环 + M2 多机去中心化 + M3 运维能力）**的全部功能。
 
 ---
 
@@ -19,11 +19,13 @@
 7. [入口替换（Shim）详解](#7-入口替换shim详解)
 8. [Hooks 集成](#8-hooks-集成)
 9. [TUI 控制台操作指南](#9-tui-控制台操作指南)
-10. [命令行完整参考（CLI）](#10-命令行完整参考cli)
-11. [通知推送配置](#11-通知推送配置)
-12. [配置文件参考（config.toml）](#12-配置文件参考configtoml)
-13. [自定义规则包（Adapter Rule Pack）](#13-自定义规则包adapter-rule-pack)
-14. [开机自启、排障与彻底卸载](#14-开机自启排障与彻底卸载)
+10. [运维能力：换号重启、跨 Harness 交接与批量操作（v0.2）](#10-运维能力换号重启跨-harness-交接与批量操作v02)
+11. [DeepSeek Harness、tmux 兼容与脱离终端运行（v0.2）](#11-deepseek-harnesstmux-兼容与脱离终端运行v02)
+12. [命令行完整参考（CLI）](#12-命令行完整参考cli)
+13. [通知推送配置](#13-通知推送配置)
+14. [配置文件参考（config.toml）](#14-配置文件参考configtoml)
+15. [自定义规则包（Adapter Rule Pack）](#15-自定义规则包adapter-rule-pack)
+16. [开机自启、排障与彻底卸载](#16-开机自启排障与彻底卸载)
 
 ---
 
@@ -290,7 +292,8 @@ tenrein node remove <node-id-or-name>
 
 ### 接入等级（`LVL` 列）
 
-- **B（Host 托管）**：经由入口替换启动，支持查看屏幕、批准/拒绝、发消息、中断、实时接入终端。
+- **A（本地 API）**：通过本地 HTTP API 接入的 Web 形态 harness（如 DeepSeek Harness），支持状态同步、查看消息、审批与发消息。
+- **B（Host 托管 / tmux 兼容）**：经由入口替换启动，或自动发现的已有 tmux pane。支持查看屏幕、批准/拒绝、发消息、中断；Host 会话还支持实时接入终端和原地换号重启。
 - **C（仅 Hooks / 只读）**：未走入口替换但触发了 hooks 的实例，仅支持查看状态与摘要。
 
 ---
@@ -329,11 +332,15 @@ tenrein shim uninstall                         # 卸载全部并自动还原 PAT
 | 按键 | 功能 | 说明 |
 |---|---|---|
 | `↑` / `k`、`↓` / `j` | 切换选中实例 | — |
+| `Space` | 多选标记（`✓`）| 配合 `A` 对多个实例批量批准 |
 | `a` / `d` | 批准 / 拒绝 | 携带状态版本号防止并发重复审批 |
+| `A`（Shift+A）| 批量批准 | 批量批准已勾选的实例；若未勾选，则批量批准所有 `WAITING_APPROVAL` 实例 |
 | `i` | 输入消息 | 底部弹出输入框，`Enter` 发送，`Esc` 取消 |
 | `c` | 继续 | 发送规则包定义的“继续”指令 |
 | `x` | 中断 | 需按 `y` 二次确认 |
 | `t` / `Enter` | 实时接入终端 | 支持跨机器 mTLS 实时终端；按 **`Ctrl-]`** 退出接入 |
+| `s` | 原地换号重启 | 输入目标 profile 名（留空采用推荐可用账号），按 `y` 确认后原地重启并继续 |
+| `h` | 跨 Harness 交接 | 输入目标 harness（如 `codex` / `claude`），按 `y` 确认后生成交接包并拉起新会话 |
 | `/` | 过滤 | 按节点/项目/harness/状态/ID 实时过滤 |
 | `v` | 切换视图 | 全部（按节点）→ 只看需要我的 → 按项目 → 按 harness |
 | `?` | 帮助 | 底部显示快捷键提示 |
@@ -341,7 +348,84 @@ tenrein shim uninstall                         # 卸载全部并自动还原 PAT
 
 ---
 
-## 10. 命令行完整参考（CLI）
+## 10. 运维能力：换号重启、跨 Harness 交接与批量操作（v0.2）
+
+### 账号 Profile 管理与原地换号重启（场景 S3）
+
+每个节点本地维护各自的账号 profile（对应独立配置目录，如 Claude Code 的 `CLAUDE_CONFIG_DIR`、Codex 的 `CODEX_HOME`）。**账号凭据只保存在本机目录中，永不经过网络传输。**
+
+```sh
+# 1. 在目标机器本机添加账号 profile 并完成登录
+tenrein account add claude --name work
+tenrein account add claude --name personal
+
+# 2. 查看节点上的账号列表与额度可用状态（推荐可用账号排最前）
+tenrein account list claude [--node mac-a]
+
+# 3. 当某个实例显示 BLOCKED_QUOTA 时，原地换号重启并自动继续（终端窗口不关闭）
+trn switch mac-a/claude@proj-x personal
+# 或不指定 profile 名，由节点自动推荐可用的备选账号：
+trn switch mac-a/claude@proj-x
+
+# 4. 移除 profile（加 --purge 同时删除本地凭据目录）
+tenrein account remove claude personal [--purge]
+```
+
+> 合规提示：TenRein 仅提供**人工确认的**账号切换，不提供无人值守的自动轮换。请确保使用方式符合各 AI 工具与模型提供商的服务条款。
+
+### 跨 Harness 交接：换一个工具接着干（场景 S4）
+
+当某个 harness 的所有账号都没有额度，或者希望换一个模型/工具接手当前工作目录时：
+
+```sh
+# 预览生成的交接包 task.md
+trn handoff mac-a/claude@proj-x --to codex --preview
+
+# 编辑 task.md 后确认交接，在同一节点的同一目录下拉起 Codex 后台会话并注入交接提示
+trn handoff mac-a/claude@proj-x --to codex --edit [--account work]
+```
+
+交接包保存在节点的 `~/.tenrein/handoffs/<new-session-id>/` 下，包含：
+- `task.md`：从最近会话日志（JSONL transcript）和终端滚动缓冲提取的目标、进展与上下文；
+- `git.txt`：当前分支、`git status --short` 与 `git diff --stat`；
+- `context.json`：来源节点、目录、harness、账号与时间元数据。
+
+新拉起的后台会话可随时通过 `trn attach <new-id>` 或在 TUI 按 `t` 实时接入。
+
+### 批量操作
+
+```sh
+# 批量批准所有等待审批的实例（或指定多个 ID / 节点）
+trn batch approve --all-waiting [--node mac-a]
+trn batch approve id1 id2 id3
+
+# 批量拒绝
+trn batch deny --all-waiting
+
+# 向多个空闲实例批量发送同一条指令
+trn batch send --text "请运行全部单测并汇总结果" --all-idle
+```
+
+---
+
+## 11. DeepSeek Harness、tmux 兼容与脱离终端运行（v0.2）
+
+### DeepSeek Harness（`dsh`）本地 API 适配器
+
+`tenrein node` 默认每 5 秒轻量探测本机 `127.0.0.1:3080`（可在 `config.toml` 的 `[node] dsh_addr` 修改，设为 `"off"` 关闭）。当本机启动了 `npx @deepseek-ai/dsh` 时，节点会自动发现其活跃会话并以 **接入等级 A** 呈现在 TUI 和 `trn ls` 中，支持查看消息、审批与发送消息。
+
+### 已有 tmux 会话兼容适配器
+
+只要本机装有 `tmux` 且 `[node] tmux = true`（默认开启），节点会自动发现**未走 TenRein shim**、直接在 tmux pane 中运行的已知 harness（`claude`、`codex`、`gemini`、`agy` 等），通过 `capture-pane` 识别状态并通过 `send-keys` 支持远程审批、发消息与中断。
+
+### 脱离终端继续运行
+
+- 在 `config.toml` 中设置 `[host] detach_on_hup = true` 后，即使不小心关掉本地终端窗口（触发 `SIGHUP`），托管进程也会在后台继续运行，之后随时可用 `trn attach <id>` 重新接入。
+- 也可以直接后台无头启动托管会话：`tenrein host --headless --dir /path/to/proj -- claude`。
+
+---
+
+## 12. 命令行完整参考（CLI）
 
 所有命令支持 `--json`。实例 `<id>` 支持跨节点模糊匹配（如 `node-b/codex@proj-x`、`codex@proj-x` 或 ID 前缀）。
 
@@ -379,6 +463,15 @@ trn watch
 trn history <id> [-n 50]
 trn audit [--node <name>] [-n 50]
 
+# 账号换号、跨 Harness 交接与批量操作
+trn account add <harness> --name <profile> [--env VAR] [--no-login]
+trn account list [harness] [--node <name>]
+trn account remove <harness> <name> [--purge]
+trn switch <id> [profile] [-y]
+trn handoff <id> --to <target-harness> [--account <profile>] [--edit] [--preview] [-y]
+trn batch approve|deny [--all-waiting] [--node <name>] [id...]
+trn batch send --text <msg> [--all-idle] [--node <name>] [id...]
+
 # 入口替换、Hooks、规则包、通知与运维
 trn shim install <harness...> | uninstall [harness...] | list | doctor
 trn hook install <harness> | uninstall <harness>
@@ -394,7 +487,7 @@ trn version
 
 ---
 
-## 11. 通知推送配置
+## 13. 通知推送配置
 
 通知由 **每个节点直接发送**，不依赖控制端在线：
 
@@ -414,7 +507,7 @@ trn notify test
 
 ---
 
-## 12. 配置文件参考（config.toml）
+## 14. 配置文件参考（config.toml）
 
 位置：`~/.tenrein/config.toml`（Windows：`%APPDATA%\tenrein\config.toml`；可用 `TENREIN_HOME` 覆盖）。
 
@@ -423,10 +516,13 @@ trn notify test
 name = "mac-a"
 stall_minutes = 10            # RUNNING 状态无活动 N 分钟后标记为 STALLED（0 关闭）
 history_days = 7
+tmux = true                   # 自动发现已有 tmux 会话中的 harness
+dsh_addr = "127.0.0.1:3080"   # DeepSeek Harness 本地 API 地址（设为 "off" 关闭）
 
 [host]
 scrollback = 5000
 busy_policy = "queue"         # queue | reject
+detach_on_hup = false         # 设为 true 后关闭本地终端窗口时 harness 继续后台运行
 
 [network]
 provider = "easytier"         # easytier | manual
@@ -451,9 +547,9 @@ lang = "auto"                 # auto | zh | en
 
 ---
 
-## 13. 自定义规则包（Adapter Rule Pack）
+## 15. 自定义规则包（Adapter Rule Pack）
 
-内置规则包：`claude`、`codex`、`gemini`、`agy`、`generic`。将自定义 `.yaml` 放到 `~/.tenrein/adapters/` 即可新增 harness 或覆盖内置规则：
+内置规则包：`claude`、`codex`、`gemini`、`agy`、`dsh`、`generic`。将自定义 `.yaml` 放到 `~/.tenrein/adapters/` 即可新增 harness 或覆盖内置规则：
 
 ```sh
 trn adapter list
@@ -465,7 +561,7 @@ trn adapter reload
 
 ---
 
-## 14. 开机自启、排障与彻底卸载
+## 16. 开机自启、排障与彻底卸载
 
 ### 一键体检
 

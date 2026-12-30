@@ -18,7 +18,9 @@ internal/
   client/             controller-side API client & multi-node Pool (local socket + remote mTLS)
   pki/                Ed25519 root key (scrypt+AES-GCM), X.509 certs + claims, signed roster, mTLS, QR pairing
   netx/               pluggable mesh network provider (EasyTier default + manual LAN), safe bind IP checks
-  tui/, i18n/         multi-node Bubble Tea console, zh/en strings
+  account/            local per-harness isolated profiles & quota cooldown ranking (credentials never leave node)
+  handoff/            cross-harness handoff bundle builder (task.md, git.txt, context.json)
+  tui/, i18n/         multi-node Bubble Tea console (switch/handoff/multi-select batch), zh/en strings
   localipc/           HTTP + WebSocket over a user-only Unix socket
   proto/              wire types and JSON-RPC envelope
 test/e2e/             builds the binary and drives node + host through a real PTY
@@ -66,10 +68,9 @@ go test -short ./...     # skip e2e
 
 Some tests open loopback TCP or Unix sockets. Restricted sandboxes may block them.
 
-## Next (M3: operational workflows, v0.2)
+## Next (M4: GUI read-only & mobile web controller, v0.3)
 
-- Account profiles (`tenrein account add/list/remove`) and in-place account switch + session resume (FR-ACCT-*).
-- Cross-harness handoff (`task.md`, `git.txt`, `context.json` preview & spawn, FR-HANDOFF-*).
-- DeepSeek Harness local API adapter (`127.0.0.1:3080`, FR-ADP-04) and tmux compatibility adapter (FR-ADP-05).
-- Detach & keep running after terminal closes (FR-SHIM-14), batch actions (FR-ACT-07).
-- Verify `agy` and `gemini` rule packs on real installs (PRD Q2, Q3), and migrate `charmbracelet/x/vt` to `charm.land/cvt`.
+- Native platform `tenrein-gui-helper` binaries (Swift AX + ScreenCaptureKit on macOS, C# UIA + Graphics.Capture on Windows, AT-SPI + X11/portal on Linux) speaking stdio JSON with `tenrein node`.
+- GUI rule packs (Antigravity, Claude Desktop, ChatGPT Desktop) and optional vision-model fallback.
+- Mobile-friendly web UI served over mTLS / token-gated node endpoint.
+- Verify `agy`, `gemini`, and `dsh` adapters against live upstream releases (PRD Q1–Q3), and migrate `charmbracelet/x/vt` to `charm.land/cvt`.
