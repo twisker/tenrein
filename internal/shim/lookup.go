@@ -18,6 +18,11 @@ const EnvActive = "TENREIN_SHIM_ACTIVE"
 // EnvDisable disables the shim entirely (always exec the real program).
 const EnvDisable = "TENREIN_DISABLE"
 
+// EnvUsed lists real executables already launched through the shim in this
+// process tree (PATH-list separated). They are skipped on lookup so a
+// wrapper script that re-invokes its own name cannot loop forever.
+const EnvUsed = "TENREIN_SHIM_USED"
+
 // ErrNotFound is returned when no real executable exists outside the shim dir.
 var ErrNotFound = errors.New("real executable not found in PATH")
 
@@ -106,6 +111,7 @@ func FindReal(name, shimDir string) (string, error) {
 
 func findRealIn(name, shimDir, pathEnv string) (string, error) {
 	self, _ := os.Executable()
+	used := filepath.SplitList(os.Getenv(EnvUsed))
 	exts := candidateExts()
 	hasExt := runtime.GOOS == "windows" && filepath.Ext(name) != ""
 	for _, dir := range filepath.SplitList(pathEnv) {
@@ -125,6 +131,9 @@ func findRealIn(name, shimDir, pathEnv string) (string, error) {
 				continue
 			}
 			if self != "" && SameFile(p, self) {
+				continue
+			}
+			if wasUsed(p, used) {
 				continue
 			}
 			if abs, err := filepath.Abs(p); err == nil {
@@ -156,6 +165,31 @@ func Command(real string, args []string) []string {
 		}
 	}
 	return append([]string{real}, args...)
+}
+
+func wasUsed(p string, used []string) bool {
+	for _, u := range used {
+		if u != "" && SameFile(p, u) {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkUsed returns env with real appended to EnvUsed.
+func MarkUsed(env []string, real string) []string {
+	key := EnvUsed + "="
+	for i, kv := range env {
+		if strings.HasPrefix(kv, key) {
+			cur := kv[len(key):]
+			if cur != "" {
+				cur += string(os.PathListSeparator)
+			}
+			env[i] = key + cur + real
+			return env
+		}
+	}
+	return append(env, key+real)
 }
 
 // MarkActive returns env with name appended to EnvActive.

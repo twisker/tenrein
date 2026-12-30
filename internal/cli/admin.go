@@ -1,0 +1,247 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/twisker/tenrein/internal/config"
+	"github.com/twisker/tenrein/internal/hook"
+	"github.com/twisker/tenrein/internal/launcher"
+	"github.com/twisker/tenrein/internal/node"
+	"github.com/twisker/tenrein/internal/paths"
+	"github.com/twisker/tenrein/internal/shim"
+)
+
+func nodeCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "node", Short: "Run and manage the node daemon"}
+	var verbose bool
+	run := &cobra.Command{
+		Use:   "run",
+		Short: "Run the node daemon in the foreground",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return fmt.Errorf("config: %w", err)
+			}
+			if err := paths.EnsureRuntime(); err != nil {
+				return err
+			}
+			level := slog.LevelInfo
+			if verbose {
+				level = slog.LevelDebug
+			}
+			lf, err := os.OpenFile(filepath.Join(paths.LogDir(), "node.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+			if err != nil {
+				return err
+			}
+			defer lf.Close()
+			log := slog.New(slog.NewTextHandler(io.MultiWriter(os.Stderr, lf), &slog.HandlerOptions{Level: level}))
+			n, err := node.New(cfg, log)
+			if err != nil {
+				return err
+			}
+			ctx, cancel := signalContext()
+			defer cancel()
+			return n.Run(ctx)
+		},
+	}
+	run.Flags().BoolVarP(&verbose, "verbose", "v", false, "debug logging")
+
+	svc := &cobra.Command{
+		Use:   "install-service",
+		Short: "Run the node at login (launchd / systemd --user / Task Scheduler)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			msg, err := installService(selfPath())
+			if err != nil {
+				return err
+			}
+			fmt.Println(msg)
+			return nil
+		},
+	}
+	unsvc := &cobra.Command{
+		Use:   "uninstall-service",
+		Short: "Remove the login service",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			msg, err := uninstallService()
+			if err != nil {
+				return err
+			}
+			fmt.Println(msg)
+			return nil
+		},
+	}
+	cmd.AddCommand(run, svc, unsvc)
+	return cmd
+}
+
+func shimCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "shim", Short: "Manage entry-point shims (transparent harness hosting)"}
+	install := &cobra.Command{
+		Use:   "install <harness...>",
+		Short: "Install shims, e.g. `tenrein shim install claude codex`",
+		Args:  cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			res, err := shim.Install(paths.ShimDir(), selfPath(), args)
+			if res != nil {
+				if jsonOut {
+					printJSON(res)
+				} else {
+					fmt.Printf("installed shims in %s: %s\n", paths.ShimDir(), strings.Join(res.Installed, ", "))
+					for _, n := range res.PathNotes {
+						fmt.Println("  " + n)
+					}
+					for _, w := range res.Warnings {
+						fmt.Println("  warning: " + w)
+					}
+				}
+			}
+			return err
+		},
+	}
+	uninstall := &cobra.Command{
+		Use:   "uninstall [harness...]",
+		Short: "Remove shims (all when none given); PATH is restored when no shim is left",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			removed, err := shim.Uninstall(paths.ShimDir(), args)
+			if jsonOut {
+				printJSON(map[string]any{"removed": removed})
+			} else {
+				fmt.Printf("removed: %s\n", strings.Join(removed, ", "))
+			}
+			return err
+		},
+	}
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "List installed shims",
+		Run: func(cmd *cobra.Command, args []string) {
+			names := shim.List(paths.ShimDir())
+			if jsonOut {
+				printJSON(names)
+				return
+			}
+			for _, n := range names {
+				fmt.Println(n)
+			}
+		},
+	}
+	doctor := &cobra.Command{
+		Use:   "doctor [harness...]",
+		Short: "Check what each command resolves to and whether the shim is effective",
+		Run: func(cmd *cobra.Command, args []string) {
+			ds := shim.Doctor(paths.ShimDir(), selfPath(), args)
+			if jsonOut {
+				printJSON(ds)
+				return
+			}
+			if len(ds) == 0 {
+				fmt.Println("no shims installed")
+			}
+			for _, d := range ds {
+				mark := "✓"
+				if len(d.Problems) > 0 {
+					mark = "✗"
+				}
+				fmt.Printf("%s %s\n    resolves to: %s\n    real:        %s\n", mark, d.Name, orDash(d.Resolved), orDash(d.Real))
+				for _, p := range d.Problems {
+					fmt.Println("    problem: " + p)
+				}
+			}
+		},
+	}
+	cmd.AddCommand(install, uninstall, list, doctor)
+	return cmd
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func hookCmd() *cobra.Command {
+	var harness string
+	cmd := &cobra.Command{
+		Use:   "hook --harness <h> [payload]",
+		Short: "Hook receiver (called by harness hooks) and hook installers",
+		Args:  cobra.ArbitraryArgs,
+		// Never fail: a hook error must not disturb the harness.
+		Run: func(cmd *cobra.Command, args []string) {
+			if harness == "" {
+				_ = cmd.Help()
+				return
+			}
+			hook.Receive(harness, args)
+		},
+	}
+	cmd.Flags().StringVar(&harness, "harness", "", "harness id (claude, codex, gemini...)")
+	install := &cobra.Command{
+		Use:   "install <harness>",
+		Short: "Register TenRein hooks in the harness configuration (backed up first)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			in, err := hook.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if err := in.Install(selfPath()); err != nil {
+				return err
+			}
+			fmt.Printf("hooks installed in %s (backup in %s)\n", in.Target(), paths.Backups())
+			return nil
+		},
+	}
+	uninstall := &cobra.Command{
+		Use:   "uninstall <harness>",
+		Short: "Remove TenRein hooks from the harness configuration",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			in, err := hook.Get(args[0])
+			if err != nil {
+				return err
+			}
+			if err := in.Uninstall(); err != nil {
+				return err
+			}
+			fmt.Printf("hooks removed from %s\n", in.Target())
+			return nil
+		},
+	}
+	cmd.AddCommand(install, uninstall)
+	return cmd
+}
+
+func hostCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:                "host -- <command> [args...]",
+		Short:              "Run a command inside a managed PTY (normally invoked by the shim)",
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 && args[0] == "--" {
+				args = args[1:]
+			}
+			if len(args) == 0 {
+				return fmt.Errorf("usage: tenrein host -- <command> [args...]")
+			}
+			name := shim.CommandName(args[0])
+			real := args[0]
+			if !strings.ContainsAny(real, `/\`) {
+				r, err := shim.FindReal(real, paths.ShimDir())
+				if err != nil {
+					return fmt.Errorf("%s: %w", real, err)
+				}
+				real = r
+			}
+			os.Exit(launcher.Launch(name, real, shim.Command(real, args[1:])))
+			return nil
+		},
+	}
+}

@@ -39,6 +39,30 @@ func TestFuserPriorityAndHold(t *testing.T) {
 	}
 }
 
+func TestFuserDeferredReport(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	f := NewFuser(2 * time.Second)
+	f.Observe(Report{Status: WaitingApproval, Source: SrcScreen, At: t0})
+	f.Observe(Report{Status: Running, Source: SrcAPI, At: t0.Add(time.Second), Reason: "approve"})
+	// The screen reports the edge once, inside the hold window.
+	if _, ch := f.Observe(Report{Status: IdleDone, Source: SrcScreen, At: t0.Add(1500 * time.Millisecond)}); ch {
+		t.Fatal("must be deferred")
+	}
+	if _, ch := f.Tick(t0.Add(2 * time.Second)); ch {
+		t.Fatal("hold not yet over")
+	}
+	if r, ch := f.Tick(t0.Add(3100 * time.Millisecond)); !ch || r.Status != IdleDone {
+		t.Fatalf("deferred report should apply after hold, got %v %v", r.Status, ch)
+	}
+	// A newer higher-priority report supersedes a pending one.
+	f.Observe(Report{Status: Running, Source: SrcHook, At: t0.Add(4 * time.Second)})
+	f.Observe(Report{Status: Error, Source: SrcScreen, At: t0.Add(4500 * time.Millisecond)})
+	f.Observe(Report{Status: WaitingApproval, Source: SrcHook, At: t0.Add(5 * time.Second)})
+	if _, ch := f.Tick(t0.Add(10 * time.Second)); ch {
+		t.Fatal("pending report must be cleared by a newer accepted report")
+	}
+}
+
 func TestDebouncer(t *testing.T) {
 	t0 := time.Unix(0, 0)
 	d := NewDebouncer(800*time.Millisecond, 0)

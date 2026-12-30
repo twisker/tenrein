@@ -99,11 +99,11 @@ func List(dir string) []string {
 // Diagnosis is one row of `tenrein shim doctor` (FR-SHIM-13).
 type Diagnosis struct {
 	Name      string   `json:"name"`
-	Resolved  string   `json:"resolved"`             // what the shell will run
-	ViaShim   bool     `json:"via_shim"`             // resolved is our shim
-	Real      string   `json:"real,omitempty"`       // real program behind the shim
-	ShimOK    bool     `json:"shim_ok"`              // shim binary matches self
-	PathFirst bool     `json:"path_first"`           // shim dir precedes real dir
+	Resolved  string   `json:"resolved"`       // what the shell will run
+	ViaShim   bool     `json:"via_shim"`       // resolved is our shim
+	Real      string   `json:"real,omitempty"` // real program behind the shim
+	ShimOK    bool     `json:"shim_ok"`        // shim binary matches self
+	PathFirst bool     `json:"path_first"`     // shim dir precedes real dir
 	Problems  []string `json:"problems,omitempty"`
 }
 

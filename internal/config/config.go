@@ -1,0 +1,133 @@
+// Package config loads ~/.tenrein/config.toml (FR-OPS-07).
+package config
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/twisker/tenrein/internal/paths"
+)
+
+// Config is the user configuration. Zero values mean "use the default".
+type Config struct {
+	Node   Node   `toml:"node"`
+	Host   Host   `toml:"host"`
+	Notify Notify `toml:"notify"`
+	UI     UI     `toml:"ui"`
+}
+
+// Node settings.
+type Node struct {
+	Name         string `toml:"name,omitempty"`
+	StallMinutes int    `toml:"stall_minutes,omitempty"`
+	HistoryDays  int    `toml:"history_days,omitempty"`
+}
+
+// Host settings.
+type Host struct {
+	Scrollback int    `toml:"scrollback,omitempty"`
+	BusyPolicy string `toml:"busy_policy,omitempty"` // queue | reject
+}
+
+// Notify settings (FR-NOTIFY-*).
+type Notify struct {
+	On              []string  `toml:"on,omitempty"`
+	ThrottleMinutes int       `toml:"throttle_minutes,omitempty"`
+	QuietHours      string    `toml:"quiet_hours,omitempty"` // "23:00-08:00"
+	IncludeSummary  bool      `toml:"include_summary,omitempty"`
+	Muted           []string  `toml:"muted,omitempty"` // instance ids
+	Channels        []Channel `toml:"channels,omitempty"`
+}
+
+// Channel is one push destination.
+type Channel struct {
+	Name   string `toml:"name"`
+	Type   string `toml:"type"` // bark | ntfy | feishu | wecom | telegram | webhook
+	URL    string `toml:"url,omitempty"`
+	Token  string `toml:"token,omitempty"`
+	Secret string `toml:"secret,omitempty"`
+	ChatID string `toml:"chat_id,omitempty"`
+}
+
+// UI settings.
+type UI struct {
+	Lang string `toml:"lang,omitempty"` // auto | en | zh
+}
+
+// Defaults fills unset fields.
+func (c *Config) Defaults() {
+	if c.Node.Name == "" {
+		h, _ := os.Hostname()
+		h = strings.TrimSuffix(h, ".local")
+		if i := strings.IndexByte(h, '.'); i > 0 {
+			h = h[:i]
+		}
+		if h == "" {
+			h = "node"
+		}
+		c.Node.Name = h
+	}
+	if c.Node.StallMinutes == 0 {
+		c.Node.StallMinutes = 10
+	}
+	if c.Node.HistoryDays == 0 {
+		c.Node.HistoryDays = 7
+	}
+	if c.Host.Scrollback == 0 {
+		c.Host.Scrollback = 5000
+	}
+	if c.Host.BusyPolicy == "" {
+		c.Host.BusyPolicy = "queue"
+	}
+	if len(c.Notify.On) == 0 {
+		c.Notify.On = []string{"WAITING_APPROVAL", "WAITING_INPUT", "BLOCKED_QUOTA", "ERROR", "STOPPED"}
+	}
+	if c.Notify.ThrottleMinutes == 0 {
+		c.Notify.ThrottleMinutes = 5
+	}
+	if c.UI.Lang == "" {
+		c.UI.Lang = "auto"
+	}
+}
+
+// Load reads the config file; a missing file yields defaults.
+func Load() (*Config, error) {
+	return LoadFile(paths.Config())
+}
+
+// LoadFile reads a specific config file.
+func LoadFile(path string) (*Config, error) {
+	c := &Config{}
+	if _, err := toml.DecodeFile(path, c); err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.Defaults()
+		return c, err
+	}
+	c.Defaults()
+	return c, nil
+}
+
+// Save writes the config atomically with user-only permissions.
+func Save(c *Config) error {
+	return SaveFile(paths.Config(), c)
+}
+
+// SaveFile writes c to path.
+func SaveFile(path string, c *Config) error {
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, buf.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}

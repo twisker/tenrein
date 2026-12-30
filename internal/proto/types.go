@@ -33,7 +33,7 @@ type HostInfo struct {
 	Argv      []string  `json:"argv"`
 	Real      string    `json:"real"`
 	Cwd       string    `json:"cwd"`
-	PID       int       `json:"pid"`     // child pid
+	PID       int       `json:"pid"` // child pid
 	HostPID   int       `json:"host_pid"`
 	StartedAt time.Time `json:"started_at"`
 	Cols      int       `json:"cols"`
@@ -66,9 +66,9 @@ type InputRequest struct {
 type Snapshot struct {
 	Cols    int       `json:"cols"`
 	Rows    int       `json:"rows"`
-	Screen  string    `json:"screen"`            // plain text of the visible screen
-	Lines   []string  `json:"lines,omitempty"`   // recent scrollback (plain text)
-	Styled  string    `json:"styled,omitempty"`  // ANSI-rendered screen
+	Screen  string    `json:"screen"`           // plain text of the visible screen
+	Lines   []string  `json:"lines,omitempty"`  // recent scrollback (plain text)
+	Styled  string    `json:"styled,omitempty"` // ANSI-rendered screen
 	CursorX int       `json:"cursor_x"`
 	CursorY int       `json:"cursor_y"`
 	At      time.Time `json:"at"`
@@ -159,13 +159,13 @@ type HistoryEntry struct {
 
 // AuditEntry is one append-only audit record (FR-SEC-08).
 type AuditEntry struct {
-	At       time.Time `json:"at"`
-	CertID   string    `json:"cert_id"`
-	Verb     string    `json:"verb"`
-	Target   string    `json:"target"`
-	Args     string    `json:"args,omitempty"`
-	Result   string    `json:"result"`
-	Error    string    `json:"error,omitempty"`
+	At     time.Time `json:"at"`
+	CertID string    `json:"cert_id"`
+	Verb   string    `json:"verb"`
+	Target string    `json:"target"`
+	Args   string    `json:"args,omitempty"`
+	Result string    `json:"result"`
+	Error  string    `json:"error,omitempty"`
 }
 
 // InstanceEvent is pushed to subscribers when an instance changes.

@@ -59,9 +59,10 @@ type Report struct {
 //   - process exit (Stopped) always wins and is terminal;
 //   - Unknown reports never replace a known state.
 type Fuser struct {
-	Hold time.Duration
-	cur  Report
-	rev  uint64
+	Hold    time.Duration
+	cur     Report
+	rev     uint64
+	pending *Report // lower-priority report deferred by the hold window
 }
 
 // NewFuser returns a fuser with the given hold window (default 2s).
@@ -99,8 +100,17 @@ func (f *Fuser) Observe(r Report) (Report, bool) {
 		accept = true
 	}
 	if !accept {
+		// Edge-triggered sources report a change only once; remember the
+		// latest deferred report so Tick can apply it after the hold.
+		if r.Status != Unknown && r.Status != f.cur.Status {
+			cp := r
+			f.pending = &cp
+		} else if r.Status == f.cur.Status {
+			f.pending = nil
+		}
 		return f.cur, false
 	}
+	f.pending = nil
 	changed := r.Status != f.cur.Status
 	if changed {
 		f.rev++
@@ -118,6 +128,18 @@ func (f *Fuser) Observe(r Report) (Report, bool) {
 		}
 	}
 	return f.cur, false
+}
+
+// Tick applies a deferred report once the hold window has passed. The node
+// calls it periodically.
+func (f *Fuser) Tick(now time.Time) (Report, bool) {
+	if f.pending == nil || f.cur.Status.Terminal() || now.Sub(f.cur.At) < f.Hold {
+		return f.cur, false
+	}
+	p := *f.pending
+	f.pending = nil
+	p.At = now
+	return f.Observe(p)
 }
 
 // Debouncer turns a noisy per-frame classification into a stable state

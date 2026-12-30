@@ -20,7 +20,7 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 - **默认安全**：mTLS、按权限范围授权、危险操作二次确认、全程审计，凭据不离开本机。
 - **三大系统都是一等公民**：macOS、Linux、Windows（PowerShell / CMD）。
 
-完整的产品需求见 [design/TenRein-PRD.md](design/TenRein-PRD.md)。
+完整的产品需求见 [design/TenRein-PRD.md](design/TenRein-PRD.md)，开发说明见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
 
 ## Status / 进度
 
@@ -29,7 +29,7 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
-| M1 单机闭环 | node、shim、host、hook；CLI 规则包；本机 TUI；SQLite；通知 | 🚧 进行中 |
+| M1 单机闭环 | node、shim、host、hook；CLI 规则包；本机 TUI；SQLite；通知 | 🚧 主体完成，端到端测试通过 |
 | M2 多机去中心化（v0.1）| 根密钥、证书、名册；EasyTier；远程 TUI；审计 | ⏳ |
 | M3 运维能力（v0.2）| 换号重启、交接、dsh、tmux | ⏳ |
 
