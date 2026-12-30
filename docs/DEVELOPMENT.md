@@ -20,7 +20,13 @@ internal/
   netx/               pluggable mesh network provider (EasyTier default + manual LAN), safe bind IP checks
   account/            local per-harness isolated profiles & quota cooldown ranking (credentials never leave node)
   handoff/            cross-harness handoff bundle builder (task.md, git.txt, context.json)
+  gui/                stdio JSON client for tenrein-gui-helper + rate-limited vision-model fallback
+  webui/              embedded mobile-first web console (zh/en SPA, bearer/cookie auth, GUI screenshots)
   tui/, i18n/         multi-node Bubble Tea console (switch/handoff/multi-select batch), zh/en strings
+helpers/
+  macos/              native Swift tenrein-gui-helper (AXUIElement + CGWindowList + screencapture)
+  windows/            native C# .NET 8 tenrein-gui-helper (UI Automation + PrintWindow + UIPI check)
+  linux/              Go tenrein-gui-helper (AT-SPI2 via pyatspi + X11 wmctrl/import + Wayland notes)
   localipc/           HTTP + WebSocket over a user-only Unix socket
   proto/              wire types and JSON-RPC envelope
 test/e2e/             builds the binary and drives node + host through a real PTY
@@ -68,9 +74,9 @@ go test -short ./...     # skip e2e
 
 Some tests open loopback TCP or Unix sockets. Restricted sandboxes may block them.
 
-## Next (M4: GUI read-only & mobile web controller, v0.3)
+## Next (M5: GUI interactive actions, desktop UI & hardware status lights, v0.4)
 
-- Native platform `tenrein-gui-helper` binaries (Swift AX + ScreenCaptureKit on macOS, C# UIA + Graphics.Capture on Windows, AT-SPI + X11/portal on Linux) speaking stdio JSON with `tenrein node`.
-- GUI rule packs (Antigravity, Claude Desktop, ChatGPT Desktop) and optional vision-model fallback.
-- Mobile-friendly web UI served over mTLS / token-gated node endpoint.
+- Extend `tenrein-gui-helper` stdio JSON protocol with `click` and `type` actions (AX/UIA element targeting with relative-coordinate fallback, FR-GUI-05).
+- Desktop GUI controller client (FR-G9).
+- Local/LAN WebSocket/MQTT event stream for hardware traffic lights (ESP32, FR-NOTIFY-07).
 - Verify `agy`, `gemini`, and `dsh` adapters against live upstream releases (PRD Q1–Q3), and migrate `charmbracelet/x/vt` to `charm.land/cvt`.

@@ -1,10 +1,10 @@
-# TenRein User Guide & Tutorial (v0.2)
+# TenRein User Guide & Tutorial (v0.3)
 
 > **驽马十驾，功在不舍。** — *Xunzi*
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.2 (M1 single-machine loop + M2 multi-machine decentralized mesh + M3 operational workflows)**.
+This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.3 (M1 single-machine loop + M2 multi-machine decentralized mesh + M3 operational workflows + M4 GUI read-only support & mobile web console)**.
 
 ---
 
@@ -21,11 +21,12 @@ This guide covers installing, configuring, meshing multiple machines, and operat
 9. [Interactive TUI Console](#9-interactive-tui-console)
 10. [Operations: Account Switching, Cross-Harness Handoff & Batch Actions (v0.2)](#10-operations-account-switching-cross-harness-handoff--batch-actions-v02)
 11. [DeepSeek Harness, tmux Compatibility & Headless / Detach Mode (v0.2)](#11-deepseek-harness-tmux-compatibility--headless--detach-mode-v02)
-12. [Complete CLI Reference](#12-complete-cli-reference)
-13. [Push Notifications](#13-push-notifications)
-14. [Configuration Reference (config.toml)](#14-configuration-reference-configtoml)
-15. [Custom Adapter Rule Packs](#15-custom-adapter-rule-packs)
-16. [Doctor, Troubleshooting & Uninstall](#16-doctor-troubleshooting--uninstall)
+12. [GUI Harness Read-Only Support & Mobile Web Console (v0.3)](#12-gui-harness-read-only-support--mobile-web-console-v03)
+13. [Complete CLI Reference](#13-complete-cli-reference)
+14. [Push Notifications](#14-push-notifications)
+15. [Configuration Reference (config.toml)](#15-configuration-reference-configtoml)
+16. [Custom Adapter Rule Packs](#16-custom-adapter-rule-packs)
+17. [Doctor, Troubleshooting & Uninstall](#17-doctor-troubleshooting--uninstall)
 
 ---
 
@@ -290,6 +291,7 @@ Stronger signals hold for 2 seconds to prevent screen-frame flicker; deferred lo
 - **A (Local API)**: web-based harnesses accessed over local HTTP API (e.g. DeepSeek Harness). Supports state sync, message snapshots, approval, and sending messages.
 - **B (Host-managed / tmux)**: started via shim or discovered inside an existing tmux pane. Full snapshot, input, approve/deny, and interrupt; host sessions also support live attach and in-place account switching.
 - **C (Hook-only / read-only)**: started outside the shim; status and summary only.
+- **D (GUI Accessibility / read-only)**: desktop GUI apps (Antigravity, Claude Desktop, ChatGPT Desktop, Codex Desktop) monitored via the native `tenrein-gui-helper` with on-demand window screenshots.
 
 ---
 
@@ -420,7 +422,50 @@ When `tmux` is installed and `[node] tmux = true` (default), the node discovers 
 
 ---
 
-## 12. Complete CLI Reference
+## 12. GUI Harness Read-Only Support & Mobile Web Console (v0.3)
+
+### Desktop GUI Harness Support (macOS / Windows / Linux)
+
+TenRein uses a platform-native companion binary `tenrein-gui-helper` (communicating with `tenrein node` over stdio JSON lines) to inspect desktop AI coding apps at **attach level D**. Built-in GUI packs cover `antigravity-gui`, `claude-desktop`, `chatgpt-desktop`, and `codex-desktop`; drop custom packs into `~/.tenrein/adapters/` to add more.
+
+**Building the native helper:**
+- **macOS (Swift — AXUIElement + screencapture)**: `make helper` produces `bin/tenrein-gui-helper`; place it beside `tenrein` or on `PATH`.
+- **Linux (Go — AT-SPI2 / X11)**: `make helper` (install `python3-pyatspi`; on X11, `wmctrl` and ImageMagick `import` enable window listing & screenshots).
+- **Windows (C# / .NET 8 — UI Automation + PrintWindow)**:
+  ```powershell
+  dotnet publish helpers/windows/tenrein-gui-helper.csproj -c Release -r win-x64 -o bin/
+  ```
+
+**OS permissions (`trn doctor` verifies them automatically):**
+- **macOS**: enable **Accessibility** and **Screen & System Audio Recording** in *System Settings → Privacy & Security*.
+- **Windows**: UIPI prevents non-elevated helpers from inspecting elevated (Administrator) windows.
+- **Linux**: Wayland compositors restrict cross-window listing and silent screenshots; AT-SPI2 provides read-only state.
+
+**On-demand window screenshots (single frame on request, never continuous video):**
+```sh
+trn show <gui-id> --save-screenshot window.png
+```
+Or tap the GUI instance in the mobile web console to view and refresh its screenshot directly.
+
+> **Optional Vision-Model Fallback (off by default)**: when accessibility text yields `UNKNOWN`, configure `[gui] vision_enable = true`, `vision_url`, `vision_model`, and `vision_api_key` to classify screenshots with your own OpenAI-compatible vision model (rate-limited per window, default ≥ 60s).
+
+### Mobile Web Console
+
+TenRein embeds a zero-dependency, mobile-first bilingual (zh/en) web console directly in the binary:
+
+1. **Recommended — QR-code access via `tenrein web`**:
+   ```sh
+   tenrein web [--port 7435]
+   ```
+   Binds **only the EasyTier virtual NIC and localhost**, generates a 256-bit random access token, and prints a **terminal QR code and URL**. Scan from your phone on the same EasyTier/LAN network to:
+   - Monitor every node's CLI, Web, and GUI instances (plus `NODE_OFFLINE` badges);
+   - Tap **Approve / Deny** (completing Scenario S2 from your phone), Continue, Send Message, Interrupt (with confirmation), or Switch Account;
+   - Inspect live terminal output or refresh on-demand GUI window screenshots.
+2. **Direct node `/ui`**: devices with a valid mTLS client certificate can also visit `https://<node-easytier-ip>:7433/ui` directly.
+
+---
+
+## 13. Complete CLI Reference
 
 All commands support `--json`. Instance `<id>` supports fuzzy cross-node matching (`node-b/codex@proj-x`, `codex@proj-x`, or ID prefix).
 
@@ -447,7 +492,7 @@ trn node remove <id|name>
 
 # Instances (routes automatically across all online nodes)
 trn ls
-trn show <id> [-n 50]
+trn show <id> [-n 50] [--save-screenshot out.png]
 trn send <id> <text...> [--no-submit] [--force]
 trn approve <id> [--rev <n>] [--force]
 trn deny <id> [--rev <n>] [--force]
@@ -472,6 +517,8 @@ trn shim install <harness...> | uninstall [harness...] | list | doctor
 trn hook install <harness> | uninstall <harness>
 trn adapter list | test <pack> <file|-> | reload
 trn notify add <bark|ntfy|feishu|wecom|telegram|webhook> ... | list | remove <name> | test
+trn tui [--lang en|zh]
+trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 trn logs [-f] [--which node|host]
 trn uninstall [--purge]
@@ -482,7 +529,7 @@ trn version
 
 ---
 
-## 13. Push Notifications
+## 14. Push Notifications
 
 Notifications are pushed **directly from each node**, independent of whether a controller is online:
 
@@ -502,7 +549,7 @@ trn notify test
 
 ---
 
-## 14. Configuration Reference (`config.toml`)
+## 15. Configuration Reference (`config.toml`)
 
 Path: `~/.tenrein/config.toml` (Windows: `%APPDATA%\tenrein\config.toml`; override with `TENREIN_HOME`).
 
@@ -538,13 +585,27 @@ muted = []
 
 [ui]
 lang = "auto"                 # auto | en | zh
+
+[gui]
+enabled = true                # auto-enabled when tenrein-gui-helper is installed
+# helper_path = "/path/to/tenrein-gui-helper"
+poll_seconds = 5
+vision_enable = false         # off by default; optional vision LLM fallback
+# vision_url = "https://api.openai.com/v1/chat/completions"
+# vision_model = "gpt-4o-mini"
+# vision_api_key = "sk-..."
+vision_min_seconds = 60       # minimum seconds between vision calls per window
+
+[web]
+port = 7435                   # default port for `tenrein web`
+# token = ""                  # leave empty for a fresh random token on every launch
 ```
 
 ---
 
-## 15. Custom Adapter Rule Packs
+## 16. Custom Adapter Rule Packs
 
-Built-in packs: `claude`, `codex`, `gemini`, `agy`, `dsh`, `generic`. Place custom `.yaml` files in `~/.tenrein/adapters/` to add harnesses or override built-ins:
+Built-in packs: `claude`, `codex`, `gemini`, `agy`, `dsh`, `generic`, plus GUI packs `antigravity-gui`, `claude-desktop`, `chatgpt-desktop`, `codex-desktop`. Place custom `.yaml` files in `~/.tenrein/adapters/` to add harnesses or override built-ins:
 
 ```sh
 trn adapter list
@@ -556,11 +617,13 @@ Packs declare `detect`, `hooks`, `screen`, `screen_rules` (`any`/`all`/`none`/`t
 
 ---
 
-## 16. Doctor, Troubleshooting & Uninstall
+## 17. Doctor, Troubleshooting & Uninstall
 
 ### Diagnostics
 
 ```sh
+trn tui [--lang en|zh]
+trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 ```
 
