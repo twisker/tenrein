@@ -22,15 +22,16 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 
 ## Documentation / 文档
 
-- [中文使用指南与教程](docs/GUIDE.zh-CN.md)
-- [English User Guide & Tutorial](docs/GUIDE.en.md)
+- [中文使用指南与教程（v0.4）](docs/GUIDE.zh-CN.md)
+- [English User Guide & Tutorial (v0.4)](docs/GUIDE.en.md)
+- [AI Harness 自安装 Skill（English）](skills/install-tenrein/SKILL.md) / [中文版](skills/install-tenrein/SKILL.zh-CN.md)
 - [产品需求文档 PRD](design/TenRein-PRD.md)
 - [开发说明 Development Notes](docs/DEVELOPMENT.md)
 
 ## Status / 进度
 
 > [!NOTE]
-> **v0.3（M1 单机闭环 + M2 多机去中心化 + M3 运维能力 + M4 GUI 只读接入与手机网页控制端）主体功能已完成**，全量单元测试、端到端测试与三平台编译均已通过。
+> **v0.4（M1–M5 全部核心里程碑 + 零配置一键安装与 Harness 自安装 Skill）均已完成**，全量单元测试、端到端测试与三平台编译全部通过。
 
 | 里程碑 | 内容 | 状态 |
 |---|---|---|
@@ -38,7 +39,8 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 | M2 多机去中心化（v0.1）| Ed25519 根密钥、X.509 设备/节点证书与吊销、防回滚签名名册、EasyTier 网络层、mTLS、多节点 TUI/CLI、安装与卸载脚本 | ✅ 已完成 |
 | M3 运维能力（v0.2）| 账号 profile 与原地换号重启、跨 harness 交接包、DeepSeek Harness 本地 API、tmux 兼容、脱离终端运行、批量操作与 TUI 联动 | ✅ 已完成 |
 | M4 GUI 只读与手机网页（v0.3）| macOS Swift / Windows C# / Linux Go 原生 GUI 辅助进程、4 个内置 GUI 规则包、按需截图与可选视觉模型兜底、内置中英文手机网页控制端 | ✅ 已完成 |
-| M5 GUI 交互与桌面控制端（v0.4）| GUI 点击/输入交互、桌面 GUI 控制端、硬件红绿灯接口 | ⏳ 下一步 |
+| M5 GUI 交互、桌面端、硬件灯与一键自安装（v0.4）| GUI 交互点击/输入（S7）、桌面双栏控制端（`tenrein desktop`）、硬件红绿灯（WS / MQTT）、`tenrein setup` / `config` / EasyTier 一键安装、AI Harness 自安装 Skill | ✅ 已完成 |
+| M6（v0.5+）| 远程启动 harness、结构化协议适配器（ACP/Agent SDK）、浏览器扩展 | ⏳ 规划中 |
 
 ## Build / 构建
 
@@ -51,14 +53,29 @@ make cross        # 交叉编译所有支持的平台
 make run-node     # 用独立的 .tenrein-dev 目录运行节点，不影响 ~/.tenrein
 ```
 
-## Quick start (M1, single machine) / 快速开始
+## Quick start / 一键开始
+
+**一行全自动安装（自动探测已装 harness，配置 shim、hooks、后台服务与合理缺省值）：**
 
 ```sh
-tenrein node run &                 # 启动节点守护进程
-tenrein shim install claude codex  # 安装入口替换，之后照常输入 claude / codex
-tenrein hook install claude        # 可选：写入 hooks，状态识别更准确
-tenrein tui                        # 打开控制台
-tenrein ls --json                  # 或者用非交互命令
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
+```
+
+**或直接让你的 AI Harness（Claude Code / Codex / Antigravity / Gemini CLI）读取 [skills/install-tenrein/SKILL.md](skills/install-tenrein/SKILL.md) 自主安装！**
+
+安装完成后即可使用任意一种控制端：
+
+```sh
+trn tui        # 终端交互控制台
+trn desktop    # 桌面双栏独立窗口
+trn web        # 手机扫码网页控制台
+trn ls --json  # 脚本/非交互命令
 ```
 
 ## License

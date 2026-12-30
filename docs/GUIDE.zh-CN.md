@@ -1,10 +1,10 @@
-# TenRein（十驾）使用指南与教程（v0.3）
+# TenRein（十驾）使用指南与教程（v0.4）
 
 > **驽马十驾，功在不舍。** ——《荀子·劝学》
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-本文档介绍如何安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.3（M1 单机闭环 + M2 多机去中心化 + M3 运维能力 + M4 GUI 只读接入与手机网页控制端）**的全部功能。
+本文档介绍如何一键安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.4（M1–M5 全部核心功能 + 零配置一键安装与 Harness 自安装 Skill）**。
 
 ---
 
@@ -21,7 +21,7 @@
 9. [TUI 控制台操作指南](#9-tui-控制台操作指南)
 10. [运维能力：换号重启、跨 Harness 交接与批量操作（v0.2）](#10-运维能力换号重启跨-harness-交接与批量操作v02)
 11. [DeepSeek Harness、tmux 兼容与脱离终端运行（v0.2）](#11-deepseek-harnesstmux-兼容与脱离终端运行v02)
-12. [GUI Harness 只读接入与手机网页控制端（v0.3）](#12-gui-harness-只读接入与手机网页控制端v03)
+12. [GUI Harness 交互接入、桌面控制端与硬件红绿灯（v0.4）](#12-gui-harness-交互接入桌面控制端与硬件红绿灯v04)
 13. [命令行完整参考（CLI）](#13-命令行完整参考cli)
 14. [通知推送配置](#14-通知推送配置)
 15. [配置文件参考（config.toml）](#15-配置文件参考configtoml)
@@ -30,38 +30,56 @@
 
 ---
 
-## 1. 安装与构建
+## 1. 一键傻瓜式安装与 Harness 自安装
 
-### 方式 A：一行安装脚本（发布 Release 后可用）
+### 方式 A：一行脚本全自动安装（推荐，零输入）
+
+脚本会自动下载 `tenrein`、`trn` 与平台原生 `tenrein-gui-helper`（若尚无预编译 Release 且本机有 Go，自动从源码编译），并自动运行 `tenrein setup --yes`——**自动探测主机名、系统语言、已安装的 CLI harness 与 hooks，一次性完成配置、shim、hooks 与开机自启服务，无需手工输入任何参数**。
 
 **macOS / Linux：**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh
+# 多机主控模式（顺带一键下载安装 EasyTier 并初始化根密钥）：
+curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh -s -- --controller
 ```
 
 **Windows（PowerShell）：**
 
 ```powershell
 irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
+# 多机主控模式：
+$env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-脚本会同时安装 `tenrein` 与短别名 `trn`（避开 Unix 自带的 `tr`）。
+### 方式 B：让你的 AI Harness 自行安装（Agent Skill）
 
-### 方式 B：从源码构建
+仓库内置标准 Agent Skill（[skills/install-tenrein/SKILL.md](../skills/install-tenrein/SKILL.md) 与 [SKILL.zh-CN.md](../skills/install-tenrein/SKILL.zh-CN.md)），兼容 Claude Code、Codex、Antigravity（`agy`）、Gemini CLI 等：
 
-需要 Go 1.26+（纯 Go，不依赖 cgo / C 编译器）：
+- 直接把 `skills/install-tenrein/` 复制到对应工具的 skills 目录（如 `~/.claude/skills/install-tenrein/`、`~/.codex/skills/install-tenrein/`），或者直接对你的 AI 工具说：
+  > 「按照 https://raw.githubusercontent.com/twisker/tenrein/main/skills/install-tenrein/SKILL.zh-CN.md 帮我一键安装 TenRein」
+- Harness 会静默探测本机环境、自动安装所有依赖（含 `tenrein-gui-helper` 和多机场景下的 EasyTier），仅在绝对必要时提问，并自动用 `tenrein doctor` 体检交付。
+
+### 方式 C：从源码构建 + 一键初始化
+
+需要 Go 1.26+（纯 Go，无需 cgo）：
 
 ```sh
 git clone https://github.com/twisker/tenrein.git
 cd tenrein
-make build
+make build && make helper
+./bin/tenrein setup --yes     # 自动探测并完成所有初始化
 ```
 
-将 `./bin/tenrein` 和 `./bin/trn` 放到 PATH 目录（例如 `~/.local/bin`），然后验证：
+### 后续随时调整任何缺省值
+
+`setup` 推断的所有缺省值都保存在 `config.toml` 中，随时可一键查看或修改：
 
 ```sh
-trn version
+trn config show
+trn config set node.name office-mac
+trn config set host.detach_on_hup true
+trn config edit
 ```
 
 ---
@@ -296,7 +314,7 @@ tenrein node remove <node-id-or-name>
 - **A（本地 API）**：通过本地 HTTP API 接入的 Web 形态 harness（如 DeepSeek Harness），支持状态同步、查看消息、审批与发消息。
 - **B（Host 托管 / tmux 兼容）**：经由入口替换启动，或自动发现的已有 tmux pane。支持查看屏幕、批准/拒绝、发消息、中断；Host 会话还支持实时接入终端和原地换号重启。
 - **C（仅 Hooks / 只读）**：未走入口替换但触发了 hooks 的实例，仅支持查看状态与摘要。
-- **D（GUI 无障碍 / 只读）**：桌面端 GUI 应用（Antigravity、Claude 桌面版、ChatGPT 桌面版、Codex 桌面版等），通过原生 `tenrein-gui-helper` 识别状态并提供按需窗口截图。
+- **D（GUI 无障碍 / 交互）**：桌面端 GUI 应用（Antigravity、Claude 桌面版、ChatGPT 桌面版、Codex 桌面版等），通过原生 `tenrein-gui-helper` 识别状态、提供按需窗口截图，并支持远程点击批准/拒绝按钮与输入消息（可通过 `[gui] interactive = false` 设为严格只读）。
 
 ---
 
@@ -427,46 +445,63 @@ trn batch send --text "请运行全部单测并汇总结果" --all-idle
 
 ---
 
-## 12. GUI Harness 只读接入与手机网页控制端（v0.3）
+## 12. GUI Harness 交互接入、桌面控制端与硬件红绿灯（v0.4）
 
-### 桌面端 GUI Harness 只读接入（macOS / Windows / Linux）
+### 桌面端 GUI Harness 交互接入（场景 S7）
 
-TenRein 通过与平台解耦的原生辅助进程 `tenrein-gui-helper`（与 `tenrein node` 之间走 stdio JSON）识别桌面端 AI 工具的窗口状态（接入等级 **D**），内置规则包涵盖 `antigravity-gui`、`claude-desktop`、`chatgpt-desktop`、`codex-desktop`，用户可在 `~/.tenrein/adapters/` 自由扩展。
+TenRein 通过三平台原生 `tenrein-gui-helper`（macOS Swift AX / Windows C# UIA / Linux AT-SPI2）支持桌面端 AI 工具的**状态识别、按需窗口截图以及远程交互操作**（批准/拒绝点击、输入消息、中断）：
+- 优先通过无障碍树精确定位规则包声明的按钮或输入框（如 `Allow`、`Accept`、`Approve`、`允许`）；
+- 当规则包配置了 `click_rel: [0.85, 0.90]` 且无障碍按钮未命中时，自动退回到窗口相对坐标点击；
+- 若仅需只读监控，可执行 `tenrein config set gui.interactive false`。
 
-**构建辅助进程：**
-- **macOS（Swift，原生 AX + 截图）**：`make helper`（生成 `bin/tenrein-gui-helper`），复制到与 `tenrein` 同目录或 PATH 中。
-- **Linux（Go + AT-SPI2 / X11）**：`make helper`（需 `python3-pyatspi`，X11 下建议安装 `wmctrl` 和 ImageMagick `import`）。
-- **Windows（C# / .NET 8，原生 UI Automation + PrintWindow）**：
-  ```powershell
-  dotnet publish helpers/windows/tenrein-gui-helper.csproj -c Release -r win-x64 -o bin/
-  ```
+**构建辅助进程（使用 `install.sh`/`install.ps1` 时会自动尝试一并安装）：**
+- **macOS / Linux**：`make helper`（生成 `bin/tenrein-gui-helper`）
+- **Windows**：`dotnet publish helpers/windows/tenrein-gui-helper.csproj -c Release -r win-x64 -o bin/`
 
 **系统权限说明（可用 `trn doctor` 一键检查）：**
-- **macOS**：在「系统设置 → 隐私与安全性」中为 `tenrein-gui-helper`（或启动它的终端）开启 **辅助功能** 与 **录屏与系统录音** 权限。
-- **Windows**：受 UIPI 限制，非管理员进程无法读取管理员权限运行的窗口。
-- **Linux**：Wayland 合成器默认限制跨窗口列举与静默截图，推荐通过 AT-SPI2 获取状态。
+- **macOS**：在「系统设置 → 隐私与安全性」中开启 **辅助功能** 与 **录屏与系统录音** 权限。
+- **Windows**：受 UIPI 限制，非管理员进程无法操作管理员窗口。
+- **Linux**：Wayland 限制跨窗口截图与模拟输入，X11 下安装 `python3-pyatspi`、`wmctrl`、`xdotool` 与 ImageMagick `import` 效果最佳。
 
 **查看 GUI 窗口截图（按需单帧，不推送连续画面）：**
 ```sh
 trn show <gui-id> --save-screenshot window.png
 ```
-或在手机网页控制端点击该实例即可直接预览窗口截图并按需刷新。
 
-> **可选视觉模型兜底（默认关闭）**：当无障碍树无法识别状态时，可在 `config.toml` 的 `[gui]` 段配置 `vision_enable = true`、`vision_url`、`vision_model` 和 `vision_api_key`，按窗口频率限流（默认 ≥ 60 秒/次）调用你自己的视觉模型分类。
+> **可选视觉模型兜底（默认关闭）**：当无障碍树无法识别状态时，可在 `[gui]` 段配置 `vision_enable = true` 及 OpenAI 兼容接口，按窗口频率限流（默认 ≥ 60 秒/次）分类。
 
-### 手机网页控制端
+### 桌面 GUI 控制端与手机网页控制端
 
-TenRein 内置了免构建、零外部依赖的移动端网页控制台（中英文自适应），提供两种访问方式：
+同一套零外部依赖的内嵌界面自适应桌面双栏与手机单栏布局：
 
-1. **推荐：在任意控制端或节点运行 `tenrein web` 并手机扫码**
+1. **桌面独立窗口（`tenrein desktop`）**：
    ```sh
-   tenrein web [--port 7435]
+   trn desktop
    ```
-   服务**仅监听 EasyTier 虚拟网卡与 localhost**，自动生成 256 位随机访问令牌并在终端打印 **二维码与链接**。手机连上同一个 EasyTier 网络（或局域网）后扫码即可直接打开：
-   - 聚合查看所有节点的 CLI / Web / GUI 实例与 `NODE_OFFLINE` 状态；
-   - 一键 **批准 / 拒绝**（直接完成场景 S2）、继续、发消息、二次确认中断、换号；
-   - 实时查看终端输出文本或按需刷新 GUI 窗口截图。
-2. **节点 mTLS 直出 `/ui`**：持有客户端证书的设备可直接访问 `https://<node-easytier-ip>:7433/ui`。
+   在 `127.0.0.1` 随机端口启动多节点聚合服务（带 256 位随机令牌），并自动以独立 App 窗口打开（Chrome/Edge/Brave `--app` 模式，或默认浏览器），左侧为多节点实例列表，右侧为常驻实时屏幕/截图与快捷操作面板。
+2. **手机网页扫码控制（`tenrein web`）**：
+   ```sh
+   trn web [--port 7435]
+   ```
+   仅监听 EasyTier 虚拟网卡与 localhost，在终端打印二维码与令牌链接，手机同网扫码即用（可直接在手机上完成场景 S2 与 S7）。
+3. **节点 mTLS 直出 `/ui`**：持有客户端证书的设备可直接访问 `https://<node-easytier-ip>:7433/ui`。
+
+### 硬件红绿灯接口（ESP32 / Home Assistant / MQTT / WebSocket）
+
+节点内置面向物理红绿灯或桌面状态灯的实时事件推送：
+- **HTTP JSON / WebSocket**：
+  - 节点 mTLS 接口自带 `GET /v1/lights` 与 `GET /v1/lights/ws`；
+  - 若需给局域网内的 ESP32 免证书订阅，可配置监听内网地址：
+    ```sh
+    trn config set lights.listen 192.168.1.10:7436
+    ```
+    推送载荷示例：`{"node":"mac-a","status":"WAITING_APPROVAL","light":"yellow","blink":false,"needs_me":1,"total":3}`（额度耗尽时 `light:"red","blink":true`）。
+- **MQTT 3.1.1（零外部依赖，Retained 推送）**：
+  ```sh
+  trn config set lights.mqtt_broker 192.168.1.5:1883
+  trn config set lights.mqtt_topic tenrein/lights
+  ```
+  配置后重启节点即可直接推送至 Mosquitto / Home Assistant / ESP32。
 
 ---
 
@@ -475,6 +510,11 @@ TenRein 内置了免构建、零外部依赖的移动端网页控制台（中英
 所有命令支持 `--json`。实例 `<id>` 支持跨节点模糊匹配（如 `node-b/codex@proj-x`、`codex@proj-x` 或 ID 前缀）。
 
 ```sh
+# 一键自动初始化与配置管理
+trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
+trn config show | set <key> <value> | edit
+trn net install-easytier [--version latest]
+
 # 密钥与证书
 trn key init [--no-passphrase] [--passphrase <p>] [--force]
 trn key export [-o backup.json]
@@ -523,6 +563,7 @@ trn hook install <harness> | uninstall <harness>
 trn adapter list | test <pack> <file|-> | reload
 trn notify add <bark|ntfy|feishu|wecom|telegram|webhook> ... | list | remove <name> | test
 trn tui [--lang zh|en]
+trn desktop [--no-open]
 trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 trn logs [-f] [--which node|host]
@@ -592,7 +633,8 @@ muted = []
 lang = "auto"                 # auto | zh | en
 
 [gui]
-enabled = true                # 检测到 tenrein-gui-helper 时自动启用 GUI 只读发现
+enabled = true                # 检测到 tenrein-gui-helper 时自动启用 GUI 发现
+interactive = true            # 启用 GUI 按钮点击与文本输入（设为 false 退回只读）
 # helper_path = "/path/to/tenrein-gui-helper"
 poll_seconds = 5
 vision_enable = false         # 默认关闭；无障碍规则无法判断时可选调用视觉模型
@@ -600,6 +642,13 @@ vision_enable = false         # 默认关闭；无障碍规则无法判断时可
 # vision_model = "gpt-4o-mini"
 # vision_api_key = "sk-..."
 vision_min_seconds = 60       # 单窗口最小调用间隔（秒）
+
+[lights]
+# listen = "127.0.0.1:7436"   # 可选：为 ESP32 等设备提供内网 HTTP/WS 红绿灯接口
+# mqtt_broker = "192.168.1.5:1883"
+mqtt_topic = "tenrein/lights"
+# mqtt_user = ""
+# mqtt_pass = ""
 
 [web]
 port = 7435                   # `tenrein web` 默认端口
@@ -628,6 +677,7 @@ trn adapter reload
 
 ```sh
 trn tui [--lang zh|en]
+trn desktop [--no-open]
 trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 ```

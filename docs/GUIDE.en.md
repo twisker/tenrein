@@ -1,10 +1,10 @@
-# TenRein User Guide & Tutorial (v0.3)
+# TenRein User Guide & Tutorial (v0.4)
 
 > **驽马十驾，功在不舍。** — *Xunzi*
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-This guide covers installing, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.3 (M1 single-machine loop + M2 multi-machine decentralized mesh + M3 operational workflows + M4 GUI read-only support & mobile web console)**.
+This guide covers zero-friction installation, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.4 (M1–M5 complete + one-click auto-setup & Agent Skill for harness self-installation)**.
 
 ---
 
@@ -21,7 +21,7 @@ This guide covers installing, configuring, meshing multiple machines, and operat
 9. [Interactive TUI Console](#9-interactive-tui-console)
 10. [Operations: Account Switching, Cross-Harness Handoff & Batch Actions (v0.2)](#10-operations-account-switching-cross-harness-handoff--batch-actions-v02)
 11. [DeepSeek Harness, tmux Compatibility & Headless / Detach Mode (v0.2)](#11-deepseek-harness-tmux-compatibility--headless--detach-mode-v02)
-12. [GUI Harness Read-Only Support & Mobile Web Console (v0.3)](#12-gui-harness-read-only-support--mobile-web-console-v03)
+12. [GUI Interactive Support, Desktop Console & Hardware Traffic Lights (v0.4)](#12-gui-interactive-support-desktop-console--hardware-traffic-lights-v04)
 13. [Complete CLI Reference](#13-complete-cli-reference)
 14. [Push Notifications](#14-push-notifications)
 15. [Configuration Reference (config.toml)](#15-configuration-reference-configtoml)
@@ -30,38 +30,54 @@ This guide covers installing, configuring, meshing multiple machines, and operat
 
 ---
 
-## 1. Install & Build
+## 1. One-Click Zero-Config Install & Harness Self-Installation
 
-### Option A: One-Line Installer (once a Release is published)
+### Option A: One-Line Installer (Recommended, Zero Input)
+
+The installer downloads `tenrein`, `trn`, and the platform-native `tenrein-gui-helper` (falling back to building from source automatically if Go is installed), then runs `tenrein setup --yes` — **auto-detecting your hostname, system language, installed CLI harnesses, and hooks, and configuring shims, hooks, and the login daemon with sensible defaults and zero prompts**.
 
 **macOS / Linux:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh
+# Multi-machine controller mode (also downloads EasyTier and initializes root key):
+curl -fsSL https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.sh | sh -s -- --controller
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
 irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
+# Multi-machine controller mode:
+$env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-Both `tenrein` and its short alias `trn` (avoiding Unix `tr`) are installed.
+### Option B: Let Your AI Harness Install TenRein (Agent Skill)
 
-### Option B: Build from Source
+This repo ships a standard Agent Skill ([skills/install-tenrein/SKILL.md](../skills/install-tenrein/SKILL.md) and [SKILL.zh-CN.md](../skills/install-tenrein/SKILL.zh-CN.md)) compatible with Claude Code, Codex, Antigravity (`agy`), and Gemini CLI:
 
-Requires Go 1.26+ (pure Go, no cgo / C compiler):
+- Copy `skills/install-tenrein/` into your harness skills directory (e.g. `~/.claude/skills/install-tenrein/`), or tell your AI harness:
+  > "Install and set up TenRein following https://raw.githubusercontent.com/twisker/tenrein/main/skills/install-tenrein/SKILL.md"
+- The harness silently probes your machine, installs all required binaries & dependencies (including `tenrein-gui-helper` and EasyTier for multi-machine mode), asks only strictly necessary questions, and verifies with `tenrein doctor`.
+
+### Option C: Build from Source + Auto-Setup
+
+Requires Go 1.26+ (pure Go, no cgo):
 
 ```sh
 git clone https://github.com/twisker/tenrein.git
 cd tenrein
-make build
+make build && make helper
+./bin/tenrein setup --yes
 ```
 
-Copy `./bin/tenrein` and `./bin/trn` onto your `PATH` (e.g. `~/.local/bin`), then verify:
+### Adjust Any Inferred Default Anytime
 
 ```sh
-trn version
+trn config show
+trn config set node.name office-mac
+trn config set host.detach_on_hup true
+trn config edit
 ```
 
 ---
@@ -291,7 +307,7 @@ Stronger signals hold for 2 seconds to prevent screen-frame flicker; deferred lo
 - **A (Local API)**: web-based harnesses accessed over local HTTP API (e.g. DeepSeek Harness). Supports state sync, message snapshots, approval, and sending messages.
 - **B (Host-managed / tmux)**: started via shim or discovered inside an existing tmux pane. Full snapshot, input, approve/deny, and interrupt; host sessions also support live attach and in-place account switching.
 - **C (Hook-only / read-only)**: started outside the shim; status and summary only.
-- **D (GUI Accessibility / read-only)**: desktop GUI apps (Antigravity, Claude Desktop, ChatGPT Desktop, Codex Desktop) monitored via the native `tenrein-gui-helper` with on-demand window screenshots.
+- **D (GUI Accessibility / interactive)**: desktop GUI apps (Antigravity, Claude Desktop, ChatGPT Desktop, Codex Desktop) monitored via the native `tenrein-gui-helper` with on-demand screenshots plus remote button clicking and text input (set `[gui] interactive = false` for strict read-only).
 
 ---
 
@@ -422,46 +438,63 @@ When `tmux` is installed and `[node] tmux = true` (default), the node discovers 
 
 ---
 
-## 12. GUI Harness Read-Only Support & Mobile Web Console (v0.3)
+## 12. GUI Interactive Support, Desktop Console & Hardware Traffic Lights (v0.4)
 
-### Desktop GUI Harness Support (macOS / Windows / Linux)
+### Interactive Desktop GUI Harnesses (Scenario S7)
 
-TenRein uses a platform-native companion binary `tenrein-gui-helper` (communicating with `tenrein node` over stdio JSON lines) to inspect desktop AI coding apps at **attach level D**. Built-in GUI packs cover `antigravity-gui`, `claude-desktop`, `chatgpt-desktop`, and `codex-desktop`; drop custom packs into `~/.tenrein/adapters/` to add more.
+TenRein's native `tenrein-gui-helper` (macOS Swift AX / Windows C# UIA / Linux AT-SPI2) supports **state detection, on-demand window screenshots, and remote interactive actions** (approve/deny clicks, typing messages, interrupt):
+- Locates buttons or input boxes via the OS accessibility tree using the labels declared in each GUI rule pack (`Allow`, `Accept`, `Approve`, etc.);
+- Falls back to window-relative coordinates (`click_rel: [0.85, 0.90]`) when configured and AX lookup does not match;
+- Disable interactive GUI actions anytime with `tenrein config set gui.interactive false`.
 
-**Building the native helper:**
-- **macOS (Swift — AXUIElement + screencapture)**: `make helper` produces `bin/tenrein-gui-helper`; place it beside `tenrein` or on `PATH`.
-- **Linux (Go — AT-SPI2 / X11)**: `make helper` (install `python3-pyatspi`; on X11, `wmctrl` and ImageMagick `import` enable window listing & screenshots).
-- **Windows (C# / .NET 8 — UI Automation + PrintWindow)**:
-  ```powershell
-  dotnet publish helpers/windows/tenrein-gui-helper.csproj -c Release -r win-x64 -o bin/
-  ```
+**Building the native helper (automatically fetched by `install.sh` / `install.ps1`):**
+- **macOS / Linux**: `make helper` (produces `bin/tenrein-gui-helper`)
+- **Windows**: `dotnet publish helpers/windows/tenrein-gui-helper.csproj -c Release -r win-x64 -o bin/`
 
 **OS permissions (`trn doctor` verifies them automatically):**
 - **macOS**: enable **Accessibility** and **Screen & System Audio Recording** in *System Settings → Privacy & Security*.
-- **Windows**: UIPI prevents non-elevated helpers from inspecting elevated (Administrator) windows.
-- **Linux**: Wayland compositors restrict cross-window listing and silent screenshots; AT-SPI2 provides read-only state.
+- **Windows**: UIPI prevents non-elevated helpers from controlling elevated (Administrator) windows.
+- **Linux**: Wayland restricts cross-window screenshots and synthetic input; on X11 install `python3-pyatspi`, `wmctrl`, `xdotool`, and ImageMagick `import`.
 
-**On-demand window screenshots (single frame on request, never continuous video):**
+**On-demand window screenshots:**
 ```sh
 trn show <gui-id> --save-screenshot window.png
 ```
-Or tap the GUI instance in the mobile web console to view and refresh its screenshot directly.
 
-> **Optional Vision-Model Fallback (off by default)**: when accessibility text yields `UNKNOWN`, configure `[gui] vision_enable = true`, `vision_url`, `vision_model`, and `vision_api_key` to classify screenshots with your own OpenAI-compatible vision model (rate-limited per window, default ≥ 60s).
+> **Optional Vision-Model Fallback (off by default)**: configure `[gui] vision_enable = true` and an OpenAI-compatible vision endpoint to classify screenshots when accessibility text is `UNKNOWN` (rate-limited per window, default ≥ 60s).
 
-### Mobile Web Console
+### Desktop GUI Console & Mobile Web Console
 
-TenRein embeds a zero-dependency, mobile-first bilingual (zh/en) web console directly in the binary:
+The embedded zero-dependency console adapts automatically between a two-pane desktop layout and a mobile card layout:
 
-1. **Recommended — QR-code access via `tenrein web`**:
+1. **Standalone Desktop Window (`tenrein desktop`)**:
    ```sh
-   tenrein web [--port 7435]
+   trn desktop
    ```
-   Binds **only the EasyTier virtual NIC and localhost**, generates a 256-bit random access token, and prints a **terminal QR code and URL**. Scan from your phone on the same EasyTier/LAN network to:
-   - Monitor every node's CLI, Web, and GUI instances (plus `NODE_OFFLINE` badges);
-   - Tap **Approve / Deny** (completing Scenario S2 from your phone), Continue, Send Message, Interrupt (with confirmation), or Switch Account;
-   - Inspect live terminal output or refresh on-demand GUI window screenshots.
-2. **Direct node `/ui`**: devices with a valid mTLS client certificate can also visit `https://<node-easytier-ip>:7433/ui` directly.
+   Starts a local loopback multi-node server with a 256-bit random token and launches a standalone chromeless app window (Chrome/Edge/Brave `--app` mode, or your default browser).
+2. **Mobile QR-Code Web Console (`tenrein web`)**:
+   ```sh
+   trn web [--port 7435]
+   ```
+   Binds only the EasyTier virtual NIC and localhost, printing a terminal QR code and URL to complete S2 / S7 right from your phone.
+3. **Direct Node `/ui`**: mTLS-authenticated devices can visit `https://<node-easytier-ip>:7433/ui` directly.
+
+### Hardware Traffic Lights (ESP32 / Home Assistant / MQTT / WebSocket)
+
+Nodes expose live aggregate status feeds for physical desk indicator lights:
+- **HTTP JSON & WebSocket**:
+  - Available over mTLS at `GET /v1/lights` and `GET /v1/lights/ws`;
+  - For unauthenticated LAN ESP32 devices, bind a private LAN address:
+    ```sh
+    trn config set lights.listen 192.168.1.10:7436
+    ```
+    Example payload: `{"node":"mac-a","status":"WAITING_APPROVAL","light":"yellow","blink":false,"needs_me":1,"total":3}` (`blink: true` on `BLOCKED_QUOTA`).
+- **Built-in MQTT 3.1.1 Publisher (zero external deps, retained)**:
+  ```sh
+  trn config set lights.mqtt_broker 192.168.1.5:1883
+  trn config set lights.mqtt_topic tenrein/lights
+  ```
+  Restart the node to push retained JSON updates straight to Mosquitto / Home Assistant / ESP32.
 
 ---
 
@@ -470,6 +503,11 @@ TenRein embeds a zero-dependency, mobile-first bilingual (zh/en) web console dir
 All commands support `--json`. Instance `<id>` supports fuzzy cross-node matching (`node-b/codex@proj-x`, `codex@proj-x`, or ID prefix).
 
 ```sh
+# Zero-Config Setup & Configuration
+trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
+trn config show | set <key> <value> | edit
+trn net install-easytier [--version latest]
+
 # Keys & Certificates
 trn key init [--no-passphrase] [--passphrase <p>] [--force]
 trn key export [-o backup.json]
@@ -518,6 +556,7 @@ trn hook install <harness> | uninstall <harness>
 trn adapter list | test <pack> <file|-> | reload
 trn notify add <bark|ntfy|feishu|wecom|telegram|webhook> ... | list | remove <name> | test
 trn tui [--lang en|zh]
+trn desktop [--no-open]
 trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 trn logs [-f] [--which node|host]
@@ -588,6 +627,7 @@ lang = "auto"                 # auto | en | zh
 
 [gui]
 enabled = true                # auto-enabled when tenrein-gui-helper is installed
+interactive = true            # allow GUI button clicks & text typing (false = read-only)
 # helper_path = "/path/to/tenrein-gui-helper"
 poll_seconds = 5
 vision_enable = false         # off by default; optional vision LLM fallback
@@ -595,6 +635,13 @@ vision_enable = false         # off by default; optional vision LLM fallback
 # vision_model = "gpt-4o-mini"
 # vision_api_key = "sk-..."
 vision_min_seconds = 60       # minimum seconds between vision calls per window
+
+[lights]
+# listen = "127.0.0.1:7436"   # optional private LAN HTTP/WS feed for ESP32 lights
+# mqtt_broker = "192.168.1.5:1883"
+mqtt_topic = "tenrein/lights"
+# mqtt_user = ""
+# mqtt_pass = ""
 
 [web]
 port = 7435                   # default port for `tenrein web`
@@ -623,6 +670,7 @@ Packs declare `detect`, `hooks`, `screen`, `screen_rules` (`any`/`all`/`none`/`t
 
 ```sh
 trn tui [--lang en|zh]
+trn desktop [--no-open]
 trn web [--port 7435] [--token <t>] [--no-qr]
 trn doctor
 ```

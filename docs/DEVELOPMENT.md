@@ -20,13 +20,16 @@ internal/
   netx/               pluggable mesh network provider (EasyTier default + manual LAN), safe bind IP checks
   account/            local per-harness isolated profiles & quota cooldown ranking (credentials never leave node)
   handoff/            cross-harness handoff bundle builder (task.md, git.txt, context.json)
-  gui/                stdio JSON client for tenrein-gui-helper + rate-limited vision-model fallback
-  webui/              embedded mobile-first web console (zh/en SPA, bearer/cookie auth, GUI screenshots)
+  gui/                stdio JSON client for tenrein-gui-helper (read + interactive click/type/key) + vision fallback
+  lights/             hardware traffic-light feeds: HTTP JSON, WebSocket push, zero-dep MQTT 3.1.1 publisher
+  webui/              embedded responsive console (mobile card view + desktop split-pane for `tenrein desktop`)
   tui/, i18n/         multi-node Bubble Tea console (switch/handoff/multi-select batch), zh/en strings
 helpers/
-  macos/              native Swift tenrein-gui-helper (AXUIElement + CGWindowList + screencapture)
-  windows/            native C# .NET 8 tenrein-gui-helper (UI Automation + PrintWindow + UIPI check)
-  linux/              Go tenrein-gui-helper (AT-SPI2 via pyatspi + X11 wmctrl/import + Wayland notes)
+  macos/              native Swift tenrein-gui-helper (AXUIElement + CGWindowList + screencapture + CGEvent)
+  windows/            native C# .NET 8 tenrein-gui-helper (UI Automation + PrintWindow + SendKeys + UIPI check)
+  linux/              Go tenrein-gui-helper (AT-SPI2 via pyatspi + X11 wmctrl/import/xdotool + Wayland notes)
+skills/
+  install-tenrein/    standard Agent Skill (EN + ZH) enabling AI harnesses to self-install & auto-configure TenRein
   localipc/           HTTP + WebSocket over a user-only Unix socket
   proto/              wire types and JSON-RPC envelope
 test/e2e/             builds the binary and drives node + host through a real PTY
@@ -74,9 +77,7 @@ go test -short ./...     # skip e2e
 
 Some tests open loopback TCP or Unix sockets. Restricted sandboxes may block them.
 
-## Next (M5: GUI interactive actions, desktop UI & hardware status lights, v0.4)
+## Next (M6, v0.5+)
 
-- Extend `tenrein-gui-helper` stdio JSON protocol with `click` and `type` actions (AX/UIA element targeting with relative-coordinate fallback, FR-GUI-05).
-- Desktop GUI controller client (FR-G9).
-- Local/LAN WebSocket/MQTT event stream for hardware traffic lights (ESP32, FR-NOTIFY-07).
+- Remote harness spawning (`tenrein spawn`), structured protocol adapters (Codex app-server, ACP, Claude Agent SDK), browser extension for web-based harnesses (FR-GUI-08).
 - Verify `agy`, `gemini`, and `dsh` adapters against live upstream releases (PRD Q1–Q3), and migrate `charmbracelet/x/vt` to `charm.land/cvt`.
