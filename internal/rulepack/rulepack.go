@@ -34,9 +34,9 @@ type Pack struct {
 	// Source is where the pack was loaded from ("builtin" or a file path).
 	Source string `yaml:"-"`
 
-	compiled    []compiledRule
-	ignore      []*regexp.Regexp
-	titleRegex  []*regexp.Regexp
+	compiled   []compiledRule
+	ignore     []*regexp.Regexp
+	titleRegex []*regexp.Regexp
 }
 
 // Detect describes how instances of this harness are recognised.
