@@ -52,13 +52,17 @@ irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 |
 $env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-### 方式 B：让你的 AI Harness 自行安装（Agent Skill）
+### 方式 B：让你的 AI Harness 自行安装、组网与连接主控制器（Agent Skills 套件）
 
-仓库内置标准 Agent Skill（[skills/install-tenrein/SKILL.md](../skills/install-tenrein/SKILL.md) 与 [SKILL.zh-CN.md](../skills/install-tenrein/SKILL.zh-CN.md)），兼容 Claude Code、Codex、Antigravity（`agy`）、Gemini CLI 等：
+仓库内置一套 3 个标准 Agent Skills（中英双语），兼容 Claude Code、Codex、Antigravity（`agy`）、Gemini CLI 等：
 
-- 直接把 `skills/install-tenrein/` 复制到对应工具的 skills 目录（如 `~/.claude/skills/install-tenrein/`、`~/.codex/skills/install-tenrein/`），或者直接对你的 AI 工具说：
-  > 「按照 https://raw.githubusercontent.com/twisker/tenrein/main/skills/install-tenrein/SKILL.zh-CN.md 帮我一键安装 TenRein」
-- Harness 会静默探测本机环境、自动安装所有依赖（含 `tenrein-gui-helper` 和多机场景下的 EasyTier），仅在绝对必要时提问，并自动用 `tenrein doctor` 体检交付。
+| Skill | 适用场景 | 文档 |
+|---|---|---|
+| `install-tenrein` | 一键傻瓜式安装与单机初始化（自动探测 harness、配 shim/hooks/自启）| [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
+| `tenrein-mesh` | 去中心化组网控制（EasyTier 一键下载与后台常驻服务、自建中继、纯局域网切换、`NODE_OFFLINE` 排障）| [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
+| `tenrein-connect` | 主控制器连接与信任管理（根密钥初始化/备份、节点在线/离线配对、换电脑新增控制端、最小权限证书与吊销）| [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
+
+将 `skills/` 下对应目录复制到 harness 的 skills 目录，或直接把 Skill 链接发给你的 AI 工具即可全流程托管。
 
 ### 方式 C：从源码构建 + 一键初始化
 
@@ -514,6 +518,8 @@ trn show <gui-id> --save-screenshot window.png
 trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
 trn config show | set <key> <value> | edit
 trn net install-easytier [--version latest]
+trn net install-service | uninstall-service
+trn net join-cmd
 
 # 密钥与证书
 trn key init [--no-passphrase] [--passphrase <p>] [--force]

@@ -7,6 +7,11 @@ description: One-click, zero-friction installation and setup of TenRein (十驾)
 
 Use this skill whenever the user asks you to install, set up, or configure **TenRein (`trn`)** on this machine (or join this machine to an existing TenRein multi-machine mesh).
 
+> Full TenRein Skill Suite:
+> - **Install & auto-setup** (this skill): `skills/install-tenrein/SKILL.md`
+> - **Mesh networking & EasyTier control**: `skills/tenrein-mesh/SKILL.md`
+> - **Main controller connection, pairing & trust management**: `skills/tenrein-connect/SKILL.md`
+
 ## Core UX Rules (MUST FOLLOW)
 
 1. **Minimize questions**: NEVER ask the user for anything that can be auto-detected or given a sensible default (hostname, language, installed harnesses, PATH, port numbers, scrollback size, stall timeout, EasyTier subnet, EasyTier network name/secret).

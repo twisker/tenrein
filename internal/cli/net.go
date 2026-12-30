@@ -147,6 +147,65 @@ func netCmd() *cobra.Command {
 	}
 	installET.Flags().StringVar(&etVer, "version", "latest", "EasyTier release tag (default: latest)")
 
-	cmd.AddCommand(initCmd, statusCmd, installET)
+	installSvc := &cobra.Command{
+		Use:   "install-service",
+		Short: "Register EasyTier as a background system service (using ~/.tenrein/easytier.toml)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			etBin, err := netx.FindEasyTierBin("easytier-core")
+			if err != nil {
+				return fmt.Errorf("easytier-core not found (run `tenrein net install-easytier` first)")
+			}
+			if _, err := os.Stat(paths.NetConfigFile()); err != nil {
+				return fmt.Errorf("%s not found (run `tenrein net init` first)", paths.NetConfigFile())
+			}
+			msg, err := installEasyTierService(etBin, paths.NetConfigFile())
+			if err != nil {
+				return err
+			}
+			fmt.Println(msg)
+			return nil
+		},
+	}
+
+	uninstallSvc := &cobra.Command{
+		Use:   "uninstall-service",
+		Short: "Remove the EasyTier system service",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			msg, err := uninstallEasyTierService()
+			if err != nil {
+				return err
+			}
+			fmt.Println(msg)
+			return nil
+		},
+	}
+
+	joinCmd := &cobra.Command{
+		Use:   "join-cmd",
+		Short: "Print the one-line command for another machine to join this EasyTier mesh",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			if cfg.Network.NetworkName == "" || cfg.Network.NetworkSecret == "" {
+				return fmt.Errorf("no EasyTier network configured yet (run `tenrein net init` or `tenrein setup --controller`)")
+			}
+			oneLiner := fmt.Sprintf("tenrein setup --yes --mesh --net-name %q --net-secret %q", cfg.Network.NetworkName, cfg.Network.NetworkSecret)
+			if jsonOut {
+				printJSON(map[string]any{
+					"network_name":   cfg.Network.NetworkName,
+					"network_secret": cfg.Network.NetworkSecret,
+					"peers":          cfg.Network.Peers,
+					"command":        oneLiner,
+				})
+				return nil
+			}
+			fmt.Println(oneLiner)
+			return nil
+		},
+	}
+
+	cmd.AddCommand(initCmd, statusCmd, installET, installSvc, uninstallSvc, joinCmd)
 	return cmd
 }

@@ -24,7 +24,10 @@ TenRein 是一个**去中心化、跨平台的 AI Harness 控制台**。在一�
 
 - [中文使用指南与教程（v0.4）](docs/GUIDE.zh-CN.md)
 - [English User Guide & Tutorial (v0.4)](docs/GUIDE.en.md)
-- [AI Harness 自安装 Skill（English）](skills/install-tenrein/SKILL.md) / [中文版](skills/install-tenrein/SKILL.zh-CN.md)
+- AI Harness Agent Skills（中英双语）：
+  - **一键安装**：[install-tenrein/SKILL.md](skills/install-tenrein/SKILL.md) / [中文](skills/install-tenrein/SKILL.zh-CN.md)
+  - **组网控制（EasyTier / LAN）**：[tenrein-mesh/SKILL.md](skills/tenrein-mesh/SKILL.md) / [中文](skills/tenrein-mesh/SKILL.zh-CN.md)
+  - **主控制器连接与配对/吊销**：[tenrein-connect/SKILL.md](skills/tenrein-connect/SKILL.md) / [中文](skills/tenrein-connect/SKILL.zh-CN.md)
 - [产品需求文档 PRD](design/TenRein-PRD.md)
 - [开发说明 Development Notes](docs/DEVELOPMENT.md)
 

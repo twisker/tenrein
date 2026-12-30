@@ -52,13 +52,17 @@ irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 |
 $env:TENREIN_CONTROLLER="1"; irm https://raw.githubusercontent.com/twisker/tenrein/main/scripts/install.ps1 | iex
 ```
 
-### Option B: Let Your AI Harness Install TenRein (Agent Skill)
+### Option B: Let Your AI Harness Install, Mesh & Connect Automatically (Agent Skills Suite)
 
-This repo ships a standard Agent Skill ([skills/install-tenrein/SKILL.md](../skills/install-tenrein/SKILL.md) and [SKILL.zh-CN.md](../skills/install-tenrein/SKILL.zh-CN.md)) compatible with Claude Code, Codex, Antigravity (`agy`), and Gemini CLI:
+This repo ships a suite of 3 standard bilingual Agent Skills compatible with Claude Code, Codex, Antigravity (`agy`), and Gemini CLI:
 
-- Copy `skills/install-tenrein/` into your harness skills directory (e.g. `~/.claude/skills/install-tenrein/`), or tell your AI harness:
-  > "Install and set up TenRein following https://raw.githubusercontent.com/twisker/tenrein/main/skills/install-tenrein/SKILL.md"
-- The harness silently probes your machine, installs all required binaries & dependencies (including `tenrein-gui-helper` and EasyTier for multi-machine mode), asks only strictly necessary questions, and verifies with `tenrein doctor`.
+| Skill | Scope | Files |
+|---|---|---|
+| `install-tenrein` | Zero-friction install & single-machine auto-setup (shims, hooks, login daemon) | [EN](../skills/install-tenrein/SKILL.md) / [中文](../skills/install-tenrein/SKILL.zh-CN.md) |
+| `tenrein-mesh` | Mesh networking control (EasyTier auto-install & background service, custom relays, LAN-only mode, `NODE_OFFLINE` triage) | [EN](../skills/tenrein-mesh/SKILL.md) / [中文](../skills/tenrein-mesh/SKILL.zh-CN.md) |
+| `tenrein-connect` | Main controller connection & trust management (root key init/backup, online/offline pairing, secondary controllers, scoped certs & revocation) | [EN](../skills/tenrein-connect/SKILL.md) / [中文](../skills/tenrein-connect/SKILL.zh-CN.md) |
+
+Copy `skills/*` into your harness skills directory or point your AI harness directly at the raw GitHub `SKILL.md` URLs.
 
 ### Option C: Build from Source + Auto-Setup
 
@@ -507,6 +511,8 @@ All commands support `--json`. Instance `<id>` supports fuzzy cross-node matchin
 trn setup [--yes] [--detect] [--mesh] [--controller] [--net-name <n> --net-secret <s>]
 trn config show | set <key> <value> | edit
 trn net install-easytier [--version latest]
+trn net install-service | uninstall-service
+trn net join-cmd
 
 # Keys & Certificates
 trn key init [--no-passphrase] [--passphrase <p>] [--force]

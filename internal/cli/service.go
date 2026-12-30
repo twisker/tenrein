@@ -129,3 +129,122 @@ func uninstallService() (string, error) {
 	}
 	return "", fmt.Errorf("unsupported OS %s", runtime.GOOS)
 }
+
+const (
+	etLaunchdLabel = "dev.tenrein.easytier"
+	etSystemdUnit  = "tenrein-easytier.service"
+	etWinTask      = "TenRein EasyTier"
+)
+
+// installEasyTierService registers easytier-core as a system background service
+// using ~/.tenrein/easytier.toml. Because TUN interfaces require elevated
+// privileges, when invoked without root on macOS/Linux it writes the unit file
+// to ~/.tenrein/run/ and returns the exact one-line sudo command to activate it.
+func installEasyTierService(etBin, cfgPath string) (string, error) {
+	switch runtime.GOOS {
+	case "darwin":
+		plist := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>%s</string>
+  <key>ProgramArguments</key>
+  <array><string>%s</string><string>-c</string><string>%s</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>%s</string>
+  <key>StandardOutPath</key><string>%s</string>
+</dict>
+</plist>
+`, etLaunchdLabel, etBin, cfgPath, filepath.Join(paths.LogDir(), "easytier.log"), filepath.Join(paths.LogDir(), "easytier.log"))
+		_ = paths.EnsureRuntime()
+		target := "/Library/LaunchDaemons/" + etLaunchdLabel + ".plist"
+		if os.Geteuid() == 0 {
+			if err := os.WriteFile(target, []byte(plist), 0o644); err != nil {
+				return "", err
+			}
+			_ = exec.Command("launchctl", "unload", target).Run()
+			if out, err := exec.Command("launchctl", "load", "-w", target).CombinedOutput(); err != nil {
+				return "", fmt.Errorf("launchctl load: %v: %s", err, out)
+			}
+			return "installed and started macOS LaunchDaemon " + target, nil
+		}
+		staged := filepath.Join(paths.RunDir(), etLaunchdLabel+".plist")
+		if err := os.WriteFile(staged, []byte(plist), 0o644); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("generated %s; activate with:\n  sudo cp %q %q && sudo launchctl load -w %q", staged, staged, target, target), nil
+
+	case "linux":
+		unit := fmt.Sprintf(`[Unit]
+Description=TenRein EasyTier virtual mesh
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%s -c %s
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+`, etBin, cfgPath)
+		_ = paths.EnsureRuntime()
+		target := "/etc/systemd/system/" + etSystemdUnit
+		if os.Geteuid() == 0 {
+			if err := os.WriteFile(target, []byte(unit), 0o644); err != nil {
+				return "", err
+			}
+			for _, args := range [][]string{{"daemon-reload"}, {"enable", "--now", etSystemdUnit}} {
+				if out, err := exec.Command("systemctl", args...).CombinedOutput(); err != nil {
+					return "", fmt.Errorf("systemctl %s: %v: %s", strings.Join(args, " "), err, out)
+				}
+			}
+			return "installed and started systemd unit " + target, nil
+		}
+		staged := filepath.Join(paths.RunDir(), etSystemdUnit)
+		if err := os.WriteFile(staged, []byte(unit), 0o644); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("generated %s; activate with:\n  sudo cp %q %q && sudo systemctl daemon-reload && sudo systemctl enable --now %s", staged, staged, target, etSystemdUnit), nil
+
+	case "windows":
+		tr := fmt.Sprintf(`"%s" -c "%s"`, etBin, cfgPath)
+		out, err := exec.Command("schtasks", "/Create", "/F", "/SC", "ONSTART", "/RL", "HIGHEST", "/TN", etWinTask, "/TR", tr).CombinedOutput()
+		if err != nil {
+			return "", fmt.Errorf("schtasks (run in elevated PowerShell): %v: %s", err, out)
+		}
+		_ = exec.Command("schtasks", "/Run", "/TN", etWinTask).Run()
+		return "installed elevated startup task \"" + etWinTask + "\"", nil
+	}
+	return "", fmt.Errorf("unsupported OS %s", runtime.GOOS)
+}
+
+func uninstallEasyTierService() (string, error) {
+	switch runtime.GOOS {
+	case "darwin":
+		target := "/Library/LaunchDaemons/" + etLaunchdLabel + ".plist"
+		if os.Geteuid() != 0 {
+			return fmt.Sprintf("run as root: sudo launchctl unload -w %q && sudo rm -f %q", target, target), nil
+		}
+		_ = exec.Command("launchctl", "unload", "-w", target).Run()
+		_ = os.Remove(target)
+		return "removed " + target, nil
+	case "linux":
+		target := "/etc/systemd/system/" + etSystemdUnit
+		if os.Geteuid() != 0 {
+			return fmt.Sprintf("run as root: sudo systemctl disable --now %s && sudo rm -f %q && sudo systemctl daemon-reload", etSystemdUnit, target), nil
+		}
+		_ = exec.Command("systemctl", "disable", "--now", etSystemdUnit).Run()
+		_ = os.Remove(target)
+		_ = exec.Command("systemctl", "daemon-reload").Run()
+		return "removed " + target, nil
+	case "windows":
+		_ = exec.Command("schtasks", "/End", "/TN", etWinTask).Run()
+		if out, err := exec.Command("schtasks", "/Delete", "/F", "/TN", etWinTask).CombinedOutput(); err != nil {
+			return "", fmt.Errorf("schtasks: %v: %s", err, out)
+		}
+		return "removed EasyTier startup task", nil
+	}
+	return "", fmt.Errorf("unsupported OS %s", runtime.GOOS)
+}

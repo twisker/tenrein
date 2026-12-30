@@ -7,6 +7,11 @@ description: 供 AI 编程工具（Claude Code、Codex、Antigravity、Gemini CL
 
 当用户让你在本机安装、初始化或接入 **TenRein（短别名 `trn`）** 时，请严格按照本 Skill 执行。
 
+> TenRein 完整 Skill 套件：
+> - **一键安装与单机自动初始化**（本 Skill）：`skills/install-tenrein/SKILL.zh-CN.md`
+> - **去中心化组网控制（EasyTier / 自建中继 / 纯局域网）**：`skills/tenrein-mesh/SKILL.zh-CN.md`
+> - **主控制器连接、节点配对、换电脑与证书吊销**：`skills/tenrein-connect/SKILL.zh-CN.md`
+
 ## 核心交互原则（必须遵守）
 
 1. **绝不问可推断或有合理缺省的问题**：不要向用户询问主机名、语言、端口、滚动缓冲、卡住超时、已安装哪些 harness、EasyTier 网段或默认网络名/密钥等——全部由程序自动探测并采用合理缺省值。
