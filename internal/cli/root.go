@@ -48,6 +48,7 @@ func Execute() int {
 		batchCmd(),
 		notifyCmd(),
 		tuiCmd(),
+		webCmd(),
 		doctorCmd(),
 		logsCmd(),
 		auditCmd(),

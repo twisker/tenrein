@@ -12,6 +12,7 @@ import (
 	"github.com/twisker/tenrein/internal/localipc"
 	"github.com/twisker/tenrein/internal/pki"
 	"github.com/twisker/tenrein/internal/proto"
+	"github.com/twisker/tenrein/internal/webui"
 )
 
 // Handler returns the HTTP API for a given caller identity. The local
@@ -38,6 +39,11 @@ func (n *Node) Handler(c Caller) http.Handler {
 	})
 	mux.HandleFunc("GET /v1/ws", func(w http.ResponseWriter, r *http.Request) { n.serveWS(w, r, c) })
 	mux.HandleFunc("GET /v1/attach", func(w http.ResponseWriter, r *http.Request) { n.serveAttach(w, r, c) })
+	// Node-served mobile web UI (protected by the same mTLS caller identity, M4).
+	webH := webui.Handler(&nodeWebBackend{n: n, c: c}, "")
+	mux.Handle("GET /ui", webH)
+	mux.Handle("GET /api/", webH)
+	mux.Handle("POST /api/", webH)
 	if c.CertID == "local" {
 		mux.HandleFunc("POST /v1/hook", func(w http.ResponseWriter, r *http.Request) {
 			var ev proto.HookEvent
@@ -413,4 +419,61 @@ func (n *Node) serveAttach(w http.ResponseWriter, r *http.Request, c Caller) {
 	go pipe(hc, cc)
 	pipe(cc, hc)
 	cc.Close(websocket.StatusNormalClosure, "")
+}
+
+type nodeWebBackend struct {
+	n *Node
+	c Caller
+}
+
+func (b *nodeWebBackend) List(_ context.Context) (*webui.ListPayload, error) {
+	if !b.c.Allows(ScopeRead) {
+		return nil, proto.Errf(proto.CodeForbidden, "missing scope read")
+	}
+	return &webui.ListPayload{
+		Instances: b.n.List(),
+		Nodes:     []webui.NodeSummary{{ID: b.n.info.ID, Name: b.n.info.Name, Online: true}},
+	}, nil
+}
+
+func (b *nodeWebBackend) Snapshot(ctx context.Context, id string, lines int) (*proto.Snapshot, error) {
+	if !b.c.Allows(ScopeRead) {
+		return nil, proto.Errf(proto.CodeForbidden, "missing scope read")
+	}
+	in, perr := b.n.Resolve(id)
+	if perr != nil {
+		return nil, perr
+	}
+	snap, perr := b.n.Snapshot(ctx, in, lines, false)
+	if perr != nil {
+		return nil, perr
+	}
+	return snap, nil
+}
+
+func (b *nodeWebBackend) Act(ctx context.Context, verb string, p proto.SendParams) (*proto.ActionResult, error) {
+	res, perr := b.n.Act(ctx, b.c, verb, p)
+	if perr != nil {
+		return nil, perr
+	}
+	return res, nil
+}
+
+func (b *nodeWebBackend) Accounts(_ context.Context, id string) ([]proto.Profile, error) {
+	if !b.c.Allows(ScopeRead) && !b.c.Allows(ScopeAccount) {
+		return nil, proto.Errf(proto.CodeForbidden, "missing scope read/account")
+	}
+	in, perr := b.n.Resolve(id)
+	if perr != nil {
+		return nil, perr
+	}
+	return b.n.ListAccounts(in.Adapter), nil
+}
+
+func (b *nodeWebBackend) SwitchAccount(ctx context.Context, p proto.AccountSwitchParams) (*proto.ActionResult, error) {
+	res, perr := b.n.SwitchAccount(ctx, b.c, p)
+	if perr != nil {
+		return nil, perr
+	}
+	return res, nil
 }
