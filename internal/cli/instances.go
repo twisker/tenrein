@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"text/tabwriter"
 	"time"
 
@@ -41,30 +42,40 @@ func instanceCmds() []*cobra.Command {
 	ls := &cobra.Command{
 		Use:     "ls",
 		Aliases: []string{"list"},
-		Short:   "List instances (needs-me first)",
+		Short:   "List instances across all nodes (needs-me first)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := ctxTimeout()
 			defer cancel()
-			list, err := client.Local().List(ctx)
+			pool := client.NewPool()
+			res, err := pool.ListAll(ctx)
 			if err != nil {
 				return err
 			}
 			if jsonOut {
-				printJSON(list)
+				printJSON(res.Instances)
 				return nil
 			}
-			if len(list) == 0 {
+			var offline []*client.NodeTarget
+			for _, t := range res.Nodes {
+				if !t.Online {
+					offline = append(offline, t)
+				}
+			}
+			if len(res.Instances) == 0 && len(offline) == 0 {
 				fmt.Println("no instances")
 				return nil
 			}
 			tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(tw, "  ID\tNAME\tSTATE\tFOR\tLVL\tSUMMARY")
-			for _, in := range list {
+			for _, in := range res.Instances {
 				sum := in.State.Summary
 				if r := []rune(sum); len(r) > 60 {
 					sum = string(r[:57]) + "..."
 				}
 				fmt.Fprintf(tw, "%s %s\t%s\t%s\t%s\t%s\t%s\n", in.State.Status.Emoji(), in.ID, in.DisplayName(), in.State.Status, Ago(in.State.Since), in.AttachLevel, sum)
+			}
+			for _, t := range offline {
+				fmt.Fprintf(tw, "%s -\t%s\t%s\t%s\t-\t%s\n", state.NodeOffline.Emoji(), t.Name, state.NodeOffline, Ago(t.LastSeen), errOr(t.Err))
 			}
 			return tw.Flush()
 		},
@@ -78,9 +89,8 @@ func instanceCmds() []*cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := ctxTimeout()
 			defer cancel()
-			c := client.Local()
-			var in proto.Instance
-			if err := c.Call(ctx, "instance.get", proto.IDParams{ID: args[0]}, &in); err != nil {
+			c, in, err := client.NewPool().Resolve(ctx, args[0])
+			if err != nil {
 				return err
 			}
 			var snap *proto.Snapshot
@@ -191,25 +201,54 @@ func instanceCmds() []*cobra.Command {
 
 	watch := &cobra.Command{
 		Use:   "watch",
-		Short: "Stream instance state changes",
+		Short: "Stream instance state changes across all nodes",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := signalContext()
 			defer cancel()
-			sub, err := client.Local().Subscribe(ctx)
-			if err != nil {
-				return err
-			}
-			defer sub.Close()
-			last := map[string]state.Status{}
-			for _, in := range sub.Initial {
-				last[in.ID] = in.State.Status
-				if jsonOut {
-					printJSON(proto.InstanceEvent{Type: "upsert", Instance: &in})
-				} else {
-					fmt.Printf("%s %s %-17s %s\n", time.Now().Format("15:04:05"), in.State.Status.Emoji(), in.State.Status, in.DisplayName())
+			pool := client.NewPool()
+			targets := pool.Targets()
+			evCh := make(chan proto.InstanceEvent, 256)
+			var wg sync.WaitGroup
+			var anySub bool
+			var mu sync.Mutex
+			for _, t := range targets {
+				c, err := pool.ConnectTarget(ctx, t)
+				if err != nil {
+					continue
 				}
+				sub, err := c.Subscribe(ctx)
+				if err != nil {
+					continue
+				}
+				mu.Lock()
+				anySub = true
+				mu.Unlock()
+				for _, in := range sub.Initial {
+					cp := in
+					evCh <- proto.InstanceEvent{Type: "upsert", Instance: &cp}
+				}
+				wg.Add(1)
+				go func(s *client.Subscription) {
+					defer wg.Done()
+					defer s.Close()
+					for ev := range s.Events {
+						select {
+						case evCh <- ev:
+						case <-ctx.Done():
+							return
+						}
+					}
+				}(sub)
 			}
-			for ev := range sub.Events {
+			if !anySub {
+				return client.ErrNodeDown
+			}
+			go func() {
+				wg.Wait()
+				close(evCh)
+			}()
+			last := map[string]state.Status{}
+			for ev := range evCh {
 				if jsonOut {
 					printJSON(ev)
 					continue
@@ -220,6 +259,9 @@ func instanceCmds() []*cobra.Command {
 					continue
 				}
 				in := ev.Instance
+				if in == nil {
+					continue
+				}
 				if last[in.ID] == in.State.Status {
 					continue
 				}
@@ -238,8 +280,12 @@ func instanceCmds() []*cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := ctxTimeout()
 			defer cancel()
+			c, in, err := client.NewPool().Resolve(ctx, args[0])
+			if err != nil {
+				return err
+			}
 			var h []proto.HistoryEntry
-			if err := client.Local().Call(ctx, "instance.history", proto.HistoryParams{ID: args[0], Limit: limit}, &h); err != nil {
+			if err := c.Call(ctx, "instance.history", proto.HistoryParams{ID: in.ID, Limit: limit}, &h); err != nil {
 				return err
 			}
 			if jsonOut {
@@ -260,15 +306,20 @@ func instanceCmds() []*cobra.Command {
 func doAction(verb string, p proto.SendParams) error {
 	ctx, cancel := ctxTimeout()
 	defer cancel()
+	c, in, err := client.NewPool().Resolve(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	p.ID = in.ID
 	var res proto.ActionResult
-	if err := client.Local().Call(ctx, "action."+verb, p, &res); err != nil {
+	if err := c.Call(ctx, "action."+verb, p, &res); err != nil {
 		return err
 	}
 	if jsonOut {
 		printJSON(res)
 		return nil
 	}
-	msg := fmt.Sprintf("%s: %s ok", res.Instance, verb)
+	msg := fmt.Sprintf("%s: %s ok", in.DisplayName(), verb)
 	if res.Queued {
 		msg += " (queued while the local user was typing)"
 	}
@@ -278,14 +329,19 @@ func doAction(verb string, p proto.SendParams) error {
 
 func auditCmd() *cobra.Command {
 	var limit int
+	var nodeName string
 	cmd := &cobra.Command{
 		Use:   "audit",
-		Short: "Show the node's audit log",
+		Short: "Show a node's append-only audit log",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := ctxTimeout()
 			defer cancel()
+			c, err := client.NewPool().NodeClient(ctx, nodeName)
+			if err != nil {
+				return err
+			}
 			var a []proto.AuditEntry
-			if err := client.Local().Call(ctx, "audit.query", proto.AuditParams{Limit: limit}, &a); err != nil {
+			if err := c.Call(ctx, "audit.query", proto.AuditParams{Limit: limit}, &a); err != nil {
 				return err
 			}
 			if jsonOut {
@@ -306,5 +362,6 @@ func auditCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVarP(&limit, "limit", "n", 50, "number of entries")
+	cmd.Flags().StringVar(&nodeName, "node", "", "target node name or ID (default: local node)")
 	return cmd
 }

@@ -34,6 +34,9 @@ func Execute() int {
 	root.PersistentFlags().BoolVar(&jsonOut, "json", false, "machine-readable JSON output")
 	root.AddCommand(
 		versionCmd(),
+		keyCmd(),
+		certCmd(),
+		netCmd(),
 		nodeCmd(),
 		shimCmd(),
 		hookCmd(),
@@ -44,6 +47,7 @@ func Execute() int {
 		doctorCmd(),
 		logsCmd(),
 		auditCmd(),
+		uninstallCmd(),
 	)
 	root.AddCommand(instanceCmds()...)
 

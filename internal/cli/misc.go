@@ -13,7 +13,9 @@ import (
 	"github.com/twisker/tenrein/internal/client"
 	"github.com/twisker/tenrein/internal/config"
 	"github.com/twisker/tenrein/internal/hook"
+	"github.com/twisker/tenrein/internal/netx"
 	"github.com/twisker/tenrein/internal/paths"
+	"github.com/twisker/tenrein/internal/pki"
 	"github.com/twisker/tenrein/internal/rulepack"
 	"github.com/twisker/tenrein/internal/shim"
 	"github.com/twisker/tenrein/internal/version"
@@ -231,7 +233,7 @@ func doctorCmd() *cobra.Command {
 			add := func(name string, ok bool, detail string) { cs = append(cs, check{name, ok, detail}) }
 
 			add("version", true, version.String())
-			_, err := config.Load()
+			cfg, err := config.Load()
 			add("config", err == nil, fmt.Sprintf("%s %v", paths.Config(), errOr(err)))
 			c := client.Local()
 			if c.Alive() {
@@ -241,6 +243,42 @@ func doctorCmd() *cobra.Command {
 				add("node", err == nil, fmt.Sprintf("running, %d instances", len(list)))
 			} else {
 				add("node", false, "not running: start with `tenrein node run` or `tenrein node install-service`")
+			}
+			// PKI & Roster checks (FR-OPS-03).
+			if _, err := os.Stat(paths.RootCertFile()); err == nil {
+				detail := paths.RootCertFile()
+				if _, err := os.Stat(paths.RootKeyFile()); err == nil {
+					detail += " (+ root key)"
+				}
+				if _, err := os.Stat(paths.NodeCertFile()); err == nil {
+					detail += " (+ node cert)"
+				}
+				if _, err := os.Stat(paths.DeviceCertFile()); err == nil {
+					detail += " (+ controller cert)"
+				}
+				add("pki", true, detail)
+			} else {
+				add("pki", false, "not initialized (single-machine mode; run `tenrein key init` or `tenrein node join` for multi-machine)")
+			}
+			if rb, err := pki.LoadRosterBundle(paths.RosterFile()); err == nil && rb.Roster.Version > 0 {
+				add("roster", true, fmt.Sprintf("v%d, %d nodes, %d revoked", rb.Roster.Version, len(rb.Roster.Nodes), len(rb.Roster.RevokedCerts)))
+			} else {
+				add("roster", false, "none")
+			}
+			// Network layer check.
+			{
+				ctx, cancel := ctxTimeout()
+				st, nerr := netx.ForConfig(cfg.Network).Status(ctx)
+				cancel()
+				if nerr == nil && st.Online {
+					add("network", true, fmt.Sprintf("%s online, ip=%s, %d peers", st.Provider, orDash(st.VirtualIP), len(st.Peers)))
+				} else {
+					detail := errOr(nerr)
+					if st != nil && st.Detail != "" {
+						detail = st.Detail
+					}
+					add("network", false, fmt.Sprintf("%s offline (%s)", cfg.Network.Provider, detail))
+				}
 			}
 			reg := rulepack.NewRegistry(paths.Adapters())
 			add("rule packs", len(reg.Errors()) == 0, fmt.Sprintf("%d loaded %v", len(reg.List()), errStrings(reg.Errors())))
@@ -256,7 +294,6 @@ func doctorCmd() *cobra.Command {
 				installed := strings.Contains(string(data), hook.Marker) || strings.Contains(string(data), `"--harness", "codex"`)
 				add("hooks "+h, installed, in.Target())
 			}
-			add("easytier", false, "network layer arrives in M2 (tenrein net)")
 
 			if jsonOut {
 				printJSON(cs)
@@ -311,5 +348,41 @@ func logsCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "follow")
 	cmd.Flags().StringVar(&which, "which", "node", "node | host")
+	return cmd
+}
+
+func uninstallCmd() *cobra.Command {
+	var purge bool
+	cmd := &cobra.Command{
+		Use:   "uninstall",
+		Short: "Restore PATH, remove shims, hooks, and login service (keeps data dir unless --purge)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if removed, err := shim.Uninstall(paths.ShimDir(), nil); err != nil {
+				fmt.Fprintf(os.Stderr, "shim uninstall: %v\n", err)
+			} else if len(removed) > 0 {
+				fmt.Printf("removed shims and restored PATH: %s\n", strings.Join(removed, ", "))
+			}
+			for _, h := range []string{"claude", "codex", "gemini"} {
+				if in, err := hook.Get(h); err == nil {
+					if err := in.Uninstall(); err == nil {
+						fmt.Printf("cleaned hooks for %s (%s)\n", h, in.Target())
+					}
+				}
+			}
+			if msg, err := uninstallService(); err == nil {
+				fmt.Println(msg)
+			}
+			if purge {
+				if err := os.RemoveAll(paths.Root()); err != nil {
+					return err
+				}
+				fmt.Printf("removed data directory %s\n", paths.Root())
+			} else {
+				fmt.Printf("data directory kept at %s (pass --purge to delete keys, history, and config)\n", paths.Root())
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&purge, "purge", false, "also delete the TenRein data directory (keys, roster, config, history)")
 	return cmd
 }

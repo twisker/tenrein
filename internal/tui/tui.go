@@ -1,4 +1,4 @@
-// Package tui is the terminal controller (`tenrein tui`, FR-TUI-*).
+// Package tui is the multi-node terminal controller (`tenrein tui`, FR-TUI-*).
 package tui
 
 import (
@@ -33,18 +33,31 @@ const (
 var viewKeys = []string{"view.all", "view.needs", "view.project", "view.harness"}
 
 type row struct {
-	header string
-	id     string
+	header  string
+	offline bool // header belongs to an offline node
+	id      string
+}
+
+type nodeConn struct {
+	target     *client.NodeTarget
+	client     *client.Client
+	sub        *client.Subscription
+	online     bool
+	connecting bool
+	lastSeen   time.Time
+	err        error
 }
 
 type model struct {
-	c    *client.Client
+	pool *client.Pool
 	l    i18n.Lang
 	self string
 
 	w, h int
 
+	nodes map[string]*nodeConn // key: target.ID
 	insts map[string]proto.Instance
+	owner map[string]string // instance id -> node target.ID
 	rows  []row
 	sel   string // selected instance id
 
@@ -60,21 +73,22 @@ type model struct {
 	snap    *proto.Snapshot
 	snapFor string
 
-	connected bool
-	connErr   error
-	sub       *client.Subscription
-	ctx       context.Context
-	cancel    context.CancelFunc
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 type (
-	subMsg struct {
-		sub *client.Subscription
-		err error
+	rosterMsg struct{}
+	subMsg    struct {
+		nodeID string
+		client *client.Client
+		sub    *client.Subscription
+		err    error
 	}
 	evMsg struct {
-		ev proto.InstanceEvent
-		ok bool
+		nodeID string
+		ev     proto.InstanceEvent
+		ok     bool
 	}
 	snapMsg struct {
 		id   string
@@ -95,38 +109,79 @@ func Run(lang i18n.Lang, self string) error {
 	ti.CharLimit = 4000
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	m := &model{c: client.Local(), l: lang, self: self, insts: map[string]proto.Instance{}, input: ti, ctx: ctx, cancel: cancel}
+	pool := client.NewPool()
+	m := &model{
+		pool:   pool,
+		l:      lang,
+		self:   self,
+		nodes:  map[string]*nodeConn{},
+		insts:  map[string]proto.Instance{},
+		owner:  map[string]string{},
+		input:  ti,
+		ctx:    ctx,
+		cancel: cancel,
+	}
+	for _, t := range pool.Targets() {
+		m.nodes[t.ID] = &nodeConn{target: t, client: t.Client}
+	}
 	_, err := tea.NewProgram(m, tea.WithAltScreen()).Run()
 	return err
 }
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.connect(), tick())
+	cmds := []tea.Cmd{tick(), m.syncRoster()}
+	// Connect to all known nodes in parallel so the first screen appears in <2s (FR-TUI-05).
+	for id, nc := range m.nodes {
+		nc.connecting = true
+		cmds = append(cmds, m.connectNode(id, nc.target))
+	}
+	return tea.Batch(cmds...)
 }
 
 func tick() tea.Cmd {
-	return tea.Tick(time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
+	return tea.Tick(2*time.Second, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
-func (m *model) connect() tea.Cmd {
+func (m *model) syncRoster() tea.Cmd {
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(m.ctx, 2*time.Second) // first screen < 2s (FR-TUI-05)
+		ctx, cancel := context.WithTimeout(m.ctx, 3*time.Second)
 		defer cancel()
-		_ = ctx
-		sub, err := m.c.Subscribe(m.ctx)
-		return subMsg{sub, err}
+		_, _ = m.pool.SyncRoster(ctx)
+		return rosterMsg{}
 	}
 }
 
-func (m *model) next() tea.Cmd {
-	if m.sub == nil {
+func (m *model) connectNode(nodeID string, t *client.NodeTarget) tea.Cmd {
+	return func() tea.Msg {
+		cctx, cancel := context.WithTimeout(m.ctx, 2*time.Second)
+		c, err := m.pool.ConnectTarget(cctx, t)
+		cancel()
+		if err != nil {
+			return subMsg{nodeID: nodeID, err: err}
+		}
+		sub, err := c.Subscribe(m.ctx)
+		return subMsg{nodeID: nodeID, client: c, sub: sub, err: err}
+	}
+}
+
+func (m *model) next(nodeID string, sub *client.Subscription) tea.Cmd {
+	if sub == nil {
 		return nil
 	}
-	ch := m.sub.Events
+	ch := sub.Events
 	return func() tea.Msg {
 		ev, ok := <-ch
-		return evMsg{ev, ok}
+		return evMsg{nodeID: nodeID, ev: ev, ok: ok}
 	}
+}
+
+func (m *model) clientFor(instID string) *client.Client {
+	if nid, ok := m.owner[instID]; ok {
+		if nc, ok := m.nodes[nid]; ok && nc.client != nil {
+			return nc.client
+		}
+	}
+	return nil
 }
 
 func (m *model) fetchSnap() tea.Cmd {
@@ -135,11 +190,15 @@ func (m *model) fetchSnap() tea.Cmd {
 	if !ok || !in.Has(proto.CapAttach) || in.State.Status == state.Stopped {
 		return nil
 	}
+	c := m.clientFor(id)
+	if c == nil {
+		return nil
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, 3*time.Second)
 		defer cancel()
 		var s proto.Snapshot
-		if err := m.c.Call(ctx, "instance.snapshot", proto.SnapshotParams{ID: id}, &s); err != nil {
+		if err := c.Call(ctx, "instance.snapshot", proto.SnapshotParams{ID: id}, &s); err != nil {
 			return snapMsg{id, nil}
 		}
 		return snapMsg{id, &s}
@@ -147,16 +206,29 @@ func (m *model) fetchSnap() tea.Cmd {
 }
 
 func (m *model) act(verb string, p proto.SendParams) tea.Cmd {
+	c := m.clientFor(p.ID)
+	if c == nil {
+		return func() tea.Msg { return actMsg{verb: verb, id: p.ID, err: client.ErrNodeDown} }
+	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, 10*time.Second)
 		defer cancel()
 		var res proto.ActionResult
-		err := m.c.Call(ctx, "action."+verb, p, &res)
+		err := c.Call(ctx, "action."+verb, p, &res)
 		return actMsg{verb, p.ID, &res, err}
 	}
 }
 
 func (m *model) say(s string) { m.flash, m.flashAt = s, time.Now() }
+
+func (m *model) anyOnline() bool {
+	for _, nc := range m.nodes {
+		if nc.online {
+			return true
+		}
+	}
+	return false
+}
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -165,32 +237,75 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.Width = max(20, m.w-40)
 		return m, nil
 
+	case rosterMsg:
+		var cmds []tea.Cmd
+		for _, t := range m.pool.Targets() {
+			if _, exists := m.nodes[t.ID]; !exists {
+				nc := &nodeConn{target: t, client: t.Client, connecting: true}
+				m.nodes[t.ID] = nc
+				cmds = append(cmds, m.connectNode(t.ID, t))
+			}
+		}
+		m.rebuild()
+		return m, tea.Batch(cmds...)
+
 	case subMsg:
-		if msg.err != nil {
-			m.connected, m.connErr = false, msg.err
+		nc, ok := m.nodes[msg.nodeID]
+		if !ok {
+			if msg.sub != nil {
+				msg.sub.Close()
+			}
 			return m, nil
 		}
-		m.sub, m.connected, m.connErr = msg.sub, true, nil
-		m.insts = map[string]proto.Instance{}
+		nc.connecting = false
+		if msg.err != nil {
+			nc.online, nc.err = false, msg.err
+			m.rebuild()
+			return m, nil
+		}
+		nc.client, nc.sub, nc.online, nc.err, nc.lastSeen = msg.client, msg.sub, true, nil, time.Now()
+		// Replace instances belonging to this node.
+		for id, oid := range m.owner {
+			if oid == msg.nodeID {
+				delete(m.insts, id)
+				delete(m.owner, id)
+			}
+		}
 		for _, in := range msg.sub.Initial {
 			m.insts[in.ID] = in
+			m.owner[in.ID] = msg.nodeID
 		}
 		m.rebuild()
-		return m, tea.Batch(m.next(), m.fetchSnap())
+		return m, tea.Batch(m.next(msg.nodeID, msg.sub), m.fetchSnap())
 
 	case evMsg:
-		if !msg.ok {
-			m.connected, m.sub = false, nil
-			m.connErr = client.ErrNodeDown
+		nc, ok := m.nodes[msg.nodeID]
+		if !ok {
 			return m, nil
 		}
+		if !msg.ok {
+			nc.online, nc.sub = false, nil
+			nc.err = client.ErrNodeDown
+			// Drop stale live instances from the disconnected node so NODE_OFFLINE is clear.
+			for id, oid := range m.owner {
+				if oid == msg.nodeID {
+					delete(m.insts, id)
+					delete(m.owner, id)
+				}
+			}
+			m.rebuild()
+			return m, nil
+		}
+		nc.lastSeen = time.Now()
 		if msg.ev.Type == "remove" {
 			delete(m.insts, msg.ev.ID)
+			delete(m.owner, msg.ev.ID)
 		} else if msg.ev.Instance != nil {
 			m.insts[msg.ev.Instance.ID] = *msg.ev.Instance
+			m.owner[msg.ev.Instance.ID] = msg.nodeID
 		}
 		m.rebuild()
-		return m, m.next()
+		return m, m.next(msg.nodeID, nc.sub)
 
 	case snapMsg:
 		if msg.id == m.sel {
@@ -223,9 +338,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tickMsg:
 		cmds := []tea.Cmd{tick()}
-		if !m.connected {
-			cmds = append(cmds, m.connect())
-		} else {
+		for id, nc := range m.nodes {
+			if !nc.online && !nc.connecting {
+				nc.connecting = true
+				cmds = append(cmds, m.connectNode(id, nc.target))
+			}
+		}
+		if m.anyOnline() {
 			cmds = append(cmds, m.fetchSnap())
 		}
 		return m, tea.Batch(cmds...)
@@ -246,9 +365,10 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "input", "filter":
 		switch k.Type {
 		case tea.KeyEsc:
+			prev := m.mode
 			m.mode = ""
 			m.input.Blur()
-			if m.mode == "filter" {
+			if prev == "filter" {
 				m.filter = ""
 			}
 			m.rebuild()
@@ -289,8 +409,10 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	in, has := m.selected()
 	switch k.String() {
 	case "q", "ctrl+c":
-		if m.sub != nil {
-			m.sub.Close()
+		for _, nc := range m.nodes {
+			if nc.sub != nil {
+				nc.sub.Close()
+			}
 		}
 		m.cancel()
 		return m, tea.Quit
@@ -422,6 +544,23 @@ func (m *model) rebuild() {
 			}
 		}
 	}
+	// Show offline nodes in the node view (FR-NET-08).
+	if m.view == viewNode && m.filter == "" {
+		var off []*nodeConn
+		for _, nc := range m.nodes {
+			if !nc.online {
+				off = append(off, nc)
+			}
+		}
+		sort.Slice(off, func(i, j int) bool { return off[i].target.Name < off[j].target.Name })
+		for _, nc := range off {
+			label := nc.target.Name + "  NODE_OFFLINE"
+			if !nc.lastSeen.IsZero() {
+				label += " (" + ago(nc.lastSeen) + ")"
+			}
+			m.rows = append(m.rows, row{header: label, offline: true})
+		}
+	}
 	if !found {
 		m.sel = ""
 		for _, r := range m.rows {
@@ -478,11 +617,20 @@ func (m *model) View() string {
 	if m.w == 0 {
 		return m.l.T("connecting")
 	}
+	onlineCount := 0
+	for _, nc := range m.nodes {
+		if nc.online {
+			onlineCount++
+		}
+	}
 	top := titleStyle.Render(m.l.T("title")) + " " + dimStyle.Render(m.l.T(viewKeys[m.view]))
+	if len(m.nodes) > 1 {
+		top += dimStyle.Render(fmt.Sprintf("  [%d/%d nodes]", onlineCount, len(m.nodes)))
+	}
 	if m.filter != "" {
 		top += dimStyle.Render("  /" + m.filter)
 	}
-	if !m.connected {
+	if !m.anyOnline() {
 		top += "  " + lipgloss.NewStyle().Foreground(colors[state.Red]).Render(m.l.T("node offline"))
 	}
 
@@ -510,7 +658,7 @@ func (m *model) View() string {
 
 func (m *model) renderList(w, h int) string {
 	if len(m.rows) == 0 {
-		if !m.connected {
+		if !m.anyOnline() {
 			return dimStyle.Render(trunc(m.l.T("node offline"), w))
 		}
 		return dimStyle.Width(w).Render(m.l.T("no instances"))
@@ -519,7 +667,11 @@ func (m *model) renderList(w, h int) string {
 	selLine := 0
 	for _, r := range m.rows {
 		if r.header != "" {
-			lines = append(lines, headerStyle.Render(trunc("▾ "+r.header, w)))
+			if r.offline {
+				lines = append(lines, dimStyle.Render(trunc(" "+dot(state.NodeOffline)+" "+r.header, w)))
+			} else {
+				lines = append(lines, headerStyle.Render(trunc("▾ "+r.header, w)))
+			}
 			continue
 		}
 		in := m.insts[r.id]
@@ -541,7 +693,6 @@ func (m *model) renderList(w, h int) string {
 		}
 		lines = append(lines, line)
 	}
-	// Scroll to keep the selection visible.
 	if len(lines) > h {
 		start := max(0, min(selLine-h/2, len(lines)-h))
 		lines = lines[start : start+h]

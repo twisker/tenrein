@@ -16,11 +16,15 @@ import (
 // DetachKey is Ctrl-] (FR-ACT-06).
 const DetachKey = 0x1d
 
-// runAttach connects the local terminal to an instance's PTY stream.
+// runAttach connects the local terminal to an instance's PTY stream (local or remote).
 func runAttach(id string, readOnly bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	conn, err := client.Local().Attach(ctx, id, readOnly)
+	c, in, err := client.NewPool().Resolve(ctx, id)
+	if err != nil {
+		return err
+	}
+	conn, err := c.Attach(ctx, in.ID, readOnly)
 	if err != nil {
 		return err
 	}

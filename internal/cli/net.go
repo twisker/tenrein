@@ -1,0 +1,124 @@
+package cli
+
+import (
+	"fmt"
+	"os"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/twisker/tenrein/internal/config"
+	"github.com/twisker/tenrein/internal/netx"
+	"github.com/twisker/tenrein/internal/paths"
+)
+
+func netCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "net", Short: "Configure and inspect the EasyTier virtual mesh network"}
+
+	var netName, netSecret, ipv4, hostname string
+	var peers []string
+	initCmd := &cobra.Command{
+		Use:   "init",
+		Short: "Generate or import EasyTier network credentials and write easytier.toml",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Load()
+			if err != nil {
+				return err
+			}
+			if hostname == "" {
+				hostname = cfg.Node.Name
+			}
+			tomlStr, resolved, err := netx.GenerateEasyTierTOML(netx.InitParams{
+				Hostname:      hostname,
+				NetworkName:   netName,
+				NetworkSecret: netSecret,
+				Peers:         peers,
+				IPv4:          ipv4,
+			})
+			if err != nil {
+				return err
+			}
+			if err := paths.EnsureDir(paths.Root()); err != nil {
+				return err
+			}
+			if err := os.WriteFile(paths.NetConfigFile(), []byte(tomlStr), 0o600); err != nil {
+				return err
+			}
+			cfg.Network.Provider = "easytier"
+			cfg.Network.NetworkName = resolved.NetworkName
+			cfg.Network.NetworkSecret = resolved.NetworkSecret
+			cfg.Network.Peers = resolved.Peers
+			if err := config.Save(cfg); err != nil {
+				return err
+			}
+			if jsonOut {
+				printJSON(map[string]any{
+					"config_path":    paths.NetConfigFile(),
+					"network_name":   resolved.NetworkName,
+					"network_secret": resolved.NetworkSecret,
+					"peers":          resolved.Peers,
+				})
+				return nil
+			}
+			fmt.Print(netx.EasyTierGuide(paths.NetConfigFile()))
+			fmt.Printf("  tenrein net init --name %q --secret %q\n", resolved.NetworkName, resolved.NetworkSecret)
+			return nil
+		},
+	}
+	initCmd.Flags().StringVar(&netName, "name", "", "EasyTier network name (random if omitted)")
+	initCmd.Flags().StringVar(&netSecret, "secret", "", "EasyTier network secret (random if omitted)")
+	initCmd.Flags().StringSliceVar(&peers, "peer", nil, "bootstrap peer URI(s) (default: tcp://public.easytier.cn:11010)")
+	initCmd.Flags().StringVar(&ipv4, "ipv4", "", "optional static virtual IP (default: DHCP)")
+	initCmd.Flags().StringVar(&hostname, "hostname", "", "hostname on the EasyTier network")
+
+	statusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Check EasyTier online status, virtual IP, peer P2P/relay mode, and latency",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, _ := config.Load()
+			prov := netx.ForConfig(cfg.Network)
+			ctx, cancel := ctxTimeout()
+			defer cancel()
+			st, err := prov.Status(ctx)
+			if err != nil {
+				return err
+			}
+			if jsonOut {
+				printJSON(st)
+				return nil
+			}
+			stateStr := "OFFLINE"
+			if st.Online {
+				stateStr = "ONLINE"
+			}
+			fmt.Printf("provider: %s  status: %s", st.Provider, stateStr)
+			if st.VirtualIP != "" {
+				fmt.Printf("  virtual IP: %s", st.VirtualIP)
+			}
+			if st.Hostname != "" {
+				fmt.Printf("  hostname: %s", st.Hostname)
+			}
+			fmt.Println()
+			if st.Detail != "" {
+				fmt.Println("  " + st.Detail)
+			}
+			if len(st.Peers) > 0 {
+				fmt.Println()
+				tw := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+				fmt.Fprintln(tw, "HOSTNAME\tIP\tROUTE\tLATENCY\tTUNNEL")
+				for _, p := range st.Peers {
+					lat := "-"
+					if p.LatencyMS > 0 {
+						lat = fmt.Sprintf("%.1fms", p.LatencyMS)
+					}
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", orDash(p.Hostname), orDash(p.IP), orDash(p.Cost), lat, orDash(p.Tunnel))
+				}
+				_ = tw.Flush()
+			}
+			return nil
+		},
+	}
+
+	cmd.AddCommand(initCmd, statusCmd)
+	return cmd
+}
