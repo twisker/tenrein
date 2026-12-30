@@ -44,6 +44,7 @@ func Execute() int {
 		adapterCmd(),
 		accountCmd(),
 		switchCmd(),
+		handoffCmd(),
 		notifyCmd(),
 		tuiCmd(),
 		doctorCmd(),

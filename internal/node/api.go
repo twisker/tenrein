@@ -212,6 +212,28 @@ func (n *Node) dispatch(ctx context.Context, c Caller, req proto.Request) proto.
 		}
 		return ok(req.ID, res)
 
+	case "handoff.preview":
+		p, e := decode[proto.HandoffPreviewParams](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		res, e := n.PreviewHandoff(ctx, c, p)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		return ok(req.ID, res)
+
+	case "handoff.execute":
+		p, e := decode[proto.HandoffExecuteParams](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		res, e := n.ExecuteHandoff(ctx, c, p)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		return ok(req.ID, res)
+
 	case "audit.query":
 		if e := need(ScopeAdmin); e != nil {
 			return fail(req.ID, e)
