@@ -30,3 +30,19 @@ screen_rules:
   - state: IDLE_DONE
     any:
       - '(?i)Reply to Claude|How can I help'
+actions:
+  approve:
+    button: ["Allow once", "Allow for this chat", "Allow", "允许一次", "允许"]
+    keys: ["Enter"]
+  deny:
+    button: ["Deny", "Decline", "Cancel", "拒绝"]
+    keys: ["Escape"]
+  send:
+    input: ["Reply to Claude", "How can I help", "Message"]
+    submit: true
+  continue:
+    text: "continue"
+    submit: true
+  interrupt:
+    button: ["Stop response", "Stop", "停止"]
+    keys: ["Escape"]

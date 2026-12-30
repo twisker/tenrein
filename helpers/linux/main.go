@@ -24,8 +24,14 @@ type request struct {
 	ID     int64  `json:"id"`
 	Method string `json:"method"`
 	Params struct {
-		WindowID string `json:"window_id"`
-		PID      int    `json:"pid"`
+		WindowID string   `json:"window_id"`
+		PID      int      `json:"pid"`
+		Labels   []string `json:"labels"`
+		Text     string   `json:"text"`
+		Submit   bool     `json:"submit"`
+		Keys     []string `json:"keys"`
+		RelX     float64  `json:"rel_x"`
+		RelY     float64  `json:"rel_y"`
 	} `json:"params"`
 }
 
@@ -67,6 +73,12 @@ func main() {
 			handleAXText(req.ID, req.Params.PID)
 		case "screenshot":
 			handleScreenshot(req.ID, req.Params.WindowID)
+		case "click_button":
+			handleClickButton(req.ID, req.Params.PID, req.Params.WindowID, req.Params.Labels)
+		case "type_text":
+			handleTypeText(req.ID, req.Params.WindowID, req.Params.Text, req.Params.Submit)
+		case "press_key":
+			handlePressKey(req.ID, req.Params.WindowID, req.Params.Keys)
 		default:
 			emitErr(req.ID, "unknown method "+req.Method)
 		}
@@ -209,4 +221,95 @@ func handleScreenshot(id int64, wid string) {
 		"mime":        "image/png",
 		"data_base64": base64.StdEncoding.EncodeToString(buf.Bytes()),
 	})
+}
+
+const pyATSPIClick = `
+import sys, pyatspi
+target_pid = int(sys.argv[1])
+labels = [x.lower() for x in sys.argv[2:]]
+desktop = pyatspi.Registry.getDesktop(0)
+count = [0]
+def walk(node, depth):
+    if depth > 14 or count[0] >= 800:
+        return None
+    count[0] += 1
+    try:
+        role = node.getRoleName()
+        if "button" in role:
+            name = (node.name or "").strip()
+            for lbl in labels:
+                if lbl and lbl in name.lower():
+                    node.queryAction().doAction(0)
+                    return name
+    except Exception:
+        pass
+    try:
+        for i in range(node.childCount):
+            res = walk(node.getChildAtIndex(i), depth + 1)
+            if res:
+                return res
+    except Exception:
+        pass
+    return None
+for app in desktop:
+    try:
+        if app.get_process_id() == target_pid:
+            hit = walk(app, 0)
+            if hit:
+                print(hit)
+                sys.exit(0)
+    except Exception:
+        pass
+sys.exit(1)
+`
+
+func handleClickButton(id int64, pid int, wid string, labels []string) {
+	if pid > 0 && len(labels) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		args := append([]string{"-c", pyATSPIClick, strconv.Itoa(pid)}, labels...)
+		out, err := exec.CommandContext(ctx, "python3", args...).Output()
+		cancel()
+		if err == nil {
+			emit(id, map[string]any{"ok": true, "method": "atspi", "label": strings.TrimSpace(string(out))})
+			return
+		}
+	}
+	emitErr(id, "matching button not found via AT-SPI (wid="+wid+")")
+}
+
+func handleTypeText(id int64, wid, text string, submit bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if wid != "" {
+		_ = exec.CommandContext(ctx, "xdotool", "windowactivate", "--sync", wid).Run()
+	}
+	if err := exec.CommandContext(ctx, "xdotool", "type", "--clearmodifiers", text).Run(); err != nil {
+		emitErr(id, "xdotool type failed: "+err.Error())
+		return
+	}
+	if submit {
+		_ = exec.CommandContext(ctx, "xdotool", "key", "Return").Run()
+	}
+	emit(id, map[string]any{"ok": true})
+}
+
+func handlePressKey(id int64, wid string, keys []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if wid != "" {
+		_ = exec.CommandContext(ctx, "xdotool", "windowactivate", "--sync", wid).Run()
+	}
+	for _, k := range keys {
+		xk := k
+		switch strings.ToLower(k) {
+		case "enter", "return":
+			xk = "Return"
+		case "escape", "esc":
+			xk = "Escape"
+		case "ctrl-c", "c-c":
+			xk = "ctrl+c"
+		}
+		_ = exec.CommandContext(ctx, "xdotool", "key", xk).Run()
+	}
+	emit(id, map[string]any{"ok": true})
 }

@@ -25,14 +25,23 @@ while IFS= read -r line; do
     *'"screenshot"'*)
       printf '%s\n' '{"id":3,"result":{"mime":"image/png","data_base64":"iVBORw0KGgo=","width":800,"height":600}}'
       ;;
+    *'"click_button"'*)
+      printf '%s\n' '{"id":4,"result":{"ok":true,"method":"ax","label":"Allow"}}'
+      ;;
+    *'"type_text"'*)
+      printf '%s\n' '{"id":5,"result":{"ok":true}}'
+      ;;
+    *'"press_key"'*)
+      printf '%s\n' '{"id":6,"result":{"ok":true}}'
+      ;;
     *'"permissions"'*)
-      printf '%s\n' '{"id":4,"result":{"os":"darwin","accessibility":true,"screen_recording":true,"notes":[]}}'
+      printf '%s\n' '{"id":7,"result":{"os":"darwin","accessibility":true,"screen_recording":true,"notes":[]}}'
       ;;
   esac
 done
 `
 
-func TestNodeGUIDiscoveryAndSnapshot(t *testing.T) {
+func TestNodeGUIDiscoverySnapshotAndInteractiveS7(t *testing.T) {
 	dir := t.TempDir()
 	helper := filepath.Join(dir, "tenrein-gui-helper")
 	if err := os.WriteFile(helper, []byte(fakeGUIHelper), 0o755); err != nil {
@@ -55,13 +64,25 @@ func TestNodeGUIDiscoveryAndSnapshot(t *testing.T) {
 	if in.Kind != proto.KindGUI || in.AttachLevel != proto.AttachGUI || in.Adapter != "antigravity-gui" || in.State.Status != state.WaitingApproval {
 		t.Fatalf("gui instance = %+v", in)
 	}
-	if in.Has(proto.CapInput) {
-		t.Fatal("v0.3 GUI instance must be read-only")
+	if !in.Has(proto.CapApprove) || !in.Has(proto.CapInput) {
+		t.Fatalf("v0.4 GUI instance should have interactive caps: %v", in.Capabilities)
 	}
 
 	instObj, _ := n.Resolve(in.ID)
 	snap, perr := n.Snapshot(context.Background(), instObj, 0, false)
 	if perr != nil || snap.ImageMIME != "image/png" || snap.ImageBase64 != "iVBORw0KGgo=" {
 		t.Fatalf("gui snapshot = %+v, %v", snap, perr)
+	}
+
+	// Scenario S7: remote approve and send message on GUI harness!
+	owner := Caller{CertID: "local", Scopes: []string{ScopeAdmin}}
+	if _, perr := n.Act(context.Background(), owner, "approve", proto.SendParams{IDParams: proto.IDParams{ID: in.ID}}); perr != nil {
+		t.Fatalf("gui approve: %v", perr)
+	}
+	if st := n.List()[0].State.Status; st != state.Running {
+		t.Fatalf("after gui approve status = %s, want RUNNING", st)
+	}
+	if _, perr := n.Act(context.Background(), owner, "send", proto.SendParams{IDParams: proto.IDParams{ID: in.ID}, Text: "continue with tests"}); perr != nil {
+		t.Fatalf("gui send: %v", perr)
 	}
 }

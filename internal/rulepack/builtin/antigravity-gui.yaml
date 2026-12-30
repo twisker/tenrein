@@ -35,3 +35,19 @@ screen_rules:
   - state: IDLE_DONE
     any:
       - '(?i)Ask anything|Message Antigravity'
+actions:
+  approve:
+    button: ["Accept", "Allow", "Approve", "Run command", "Proceed", "允许", "批准"]
+    keys: ["Enter"]
+  deny:
+    button: ["Reject", "Deny", "Cancel", "Decline", "拒绝", "取消"]
+    keys: ["Escape"]
+  send:
+    input: ["Ask anything", "Message", "Prompt", "Input"]
+    submit: true
+  continue:
+    text: "continue"
+    submit: true
+  interrupt:
+    button: ["Stop", "Stop generating", "Cancel", "停止"]
+    keys: ["Escape"]

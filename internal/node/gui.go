@@ -11,6 +11,7 @@ import (
 	"github.com/twisker/tenrein/internal/gui"
 	"github.com/twisker/tenrein/internal/host"
 	"github.com/twisker/tenrein/internal/proto"
+	"github.com/twisker/tenrein/internal/rulepack"
 	"github.com/twisker/tenrein/internal/state"
 )
 
@@ -78,6 +79,10 @@ func (n *Node) pollGUI(ctx context.Context, hc *gui.Client, vision *gui.VisionCl
 			proj = string(r[:37]) + "..."
 		}
 
+		caps := []string{proto.CapRead}
+		if n.cfg.GUI.Interactive == nil || *n.cfg.GUI.Interactive {
+			caps = []string{proto.CapRead, proto.CapInput, proto.CapApprove, proto.CapInterrupt}
+		}
 		winCopy := w
 		n.upsert(id, func() *inst {
 			return &inst{
@@ -96,7 +101,7 @@ func (n *Node) pollGUI(ctx context.Context, hc *gui.Client, vision *gui.VisionCl
 					PID:          w.PID,
 					Project:      proj,
 					StartedAt:    now,
-					Capabilities: []string{proto.CapRead},
+					Capabilities: caps,
 					State:        proto.StateInfo{Status: state.Unknown, Since: now},
 				},
 			}
@@ -104,6 +109,7 @@ func (n *Node) pollGUI(ctx context.Context, hc *gui.Client, vision *gui.VisionCl
 			in.guiWin = &winCopy
 			in.PID = w.PID
 			in.Project = proj
+			in.Capabilities = caps
 		})
 
 		actx, acancel := context.WithTimeout(ctx, 3*time.Second)
@@ -192,4 +198,52 @@ func (n *Node) guiSnapshot(ctx context.Context, in *inst) (*proto.Snapshot, *pro
 		snap.Rows = shot.Height
 	}
 	return snap, nil
+}
+
+// guiAct performs an interactive GUI action via tenrein-gui-helper (FR-GUI-05, S7).
+func (n *Node) guiAct(ctx context.Context, in *inst, pack *rulepack.Pack, verb string, p proto.SendParams) *proto.Error {
+	n.mu.Lock()
+	hc := n.guiHelper
+	w := in.guiWin
+	n.mu.Unlock()
+	if hc == nil || w == nil {
+		return proto.Errf(proto.CodeUnavailable, "gui helper unavailable")
+	}
+	if n.cfg.GUI.Interactive != nil && !*n.cfg.GUI.Interactive {
+		return proto.Errf(proto.CodeUnsupported, "GUI interactive mode is disabled in config ([gui] interactive = false)")
+	}
+	act, hasAct := packAction(pack, verb)
+	switch verb {
+	case "send":
+		if p.Text == "" {
+			return proto.Errf(proto.CodeInvalidParams, "empty text")
+		}
+		submit := p.Submit == nil || *p.Submit
+		if err := hc.TypeText(ctx, *w, p.Text, submit, act.Input); err != nil {
+			return proto.Errf(proto.CodeUnavailable, "gui type_text: %v", err)
+		}
+		return nil
+	case "continue":
+		txt := act.Text
+		if txt == "" {
+			txt = "continue"
+		}
+		if err := hc.TypeText(ctx, *w, txt, true, act.Input); err != nil {
+			return proto.Errf(proto.CodeUnavailable, "gui continue: %v", err)
+		}
+		return nil
+	case "approve", "deny", "interrupt":
+		if hasAct && (len(act.Button) > 0 || act.ClickRel != nil) {
+			if _, err := hc.ClickButton(ctx, *w, act.Button, act.ClickRel); err == nil {
+				return nil
+			}
+		}
+		if hasAct && len(act.Keys) > 0 {
+			if err := hc.PressKeys(ctx, *w, act.Keys); err == nil {
+				return nil
+			}
+		}
+		return proto.Errf(proto.CodeUnavailable, "gui %s failed: button not found and key fallback unavailable", verb)
+	}
+	return proto.Errf(proto.CodeUnsupported, "unsupported GUI verb %q", verb)
 }

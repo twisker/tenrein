@@ -245,6 +245,46 @@ func (c *Client) Screenshot(ctx context.Context, w Window) (*ScreenshotResult, e
 	return &r, nil
 }
 
+// ClickResult describes how a GUI click succeeded.
+type ClickResult struct {
+	OK     bool   `json:"ok"`
+	Method string `json:"method"` // "ax" | "uia" | "atspi" | "coord"
+	Label  string `json:"label,omitempty"`
+}
+
+// ClickButton locates a button by accessible label (falling back to optional
+// window-relative coordinates relX/relY in 0..1) and activates it (FR-GUI-05).
+func (c *Client) ClickButton(ctx context.Context, w Window, labels []string, rel *[2]float64) (*ClickResult, error) {
+	params := map[string]any{"window_id": w.WindowID, "pid": w.PID, "labels": labels}
+	if rel != nil {
+		params["rel_x"] = rel[0]
+		params["rel_y"] = rel[1]
+	}
+	var r ClickResult
+	if err := c.Call(ctx, "click_button", params, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// TypeText focuses an accessible text input (or the window) and enters text,
+// optionally pressing Enter to submit (FR-GUI-05).
+func (c *Client) TypeText(ctx context.Context, w Window, text string, submit bool, labels []string) error {
+	params := map[string]any{
+		"window_id": w.WindowID,
+		"pid":       w.PID,
+		"text":      text,
+		"submit":    submit,
+		"labels":    labels,
+	}
+	return c.Call(ctx, "type_text", params, nil)
+}
+
+// PressKeys sends symbolic key presses (e.g. "Escape", "Enter") to the window.
+func (c *Client) PressKeys(ctx context.Context, w Window, keys []string) error {
+	return c.Call(ctx, "press_key", map[string]any{"window_id": w.WindowID, "pid": w.PID, "keys": keys}, nil)
+}
+
 // DefaultPermissionNotes returns platform-specific permission setup hints
 // when the helper itself isn't installed or permissions are missing (FR-GUI-06).
 func DefaultPermissionNotes() []string {

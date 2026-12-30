@@ -71,11 +71,14 @@ type ScreenRule struct {
 	Extract map[string]string `yaml:"extract"`
 }
 
-// Action is a key/text sequence injected into the PTY.
+// Action is a key/text sequence (CLI) or UI target (GUI) executed on an instance.
 type Action struct {
-	Keys   []string `yaml:"keys,omitempty"`
-	Text   string   `yaml:"text,omitempty"`
-	Submit bool     `yaml:"submit,omitempty"`
+	Keys     []string    `yaml:"keys,omitempty"`
+	Text     string      `yaml:"text,omitempty"`
+	Submit   bool        `yaml:"submit,omitempty"`
+	Button   []string    `yaml:"button,omitempty"`    // GUI accessible button labels (FR-GUI-05)
+	Input    []string    `yaml:"input,omitempty"`     // GUI accessible input field labels
+	ClickRel *[2]float64 `yaml:"click_rel,omitempty"` // fallback window-relative [x, y] in 0..1
 }
 
 // Resume holds the arguments that resume the last session.

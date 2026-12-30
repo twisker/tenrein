@@ -215,6 +215,16 @@ func (n *Node) act(ctx context.Context, c Caller, in *inst, verb string, p proto
 		}
 		return &proto.ActionResult{OK: true, Instance: in.ID, Verb: verb}, nil
 	}
+	if in.guiWin != nil {
+		if perr := n.guiAct(ctx, in, pack, verb, p); perr != nil {
+			return nil, perr
+		}
+		switch verb {
+		case "approve", "deny", "send", "continue":
+			n.apply(in.ID, state.Report{Status: state.Running, Source: state.SrcAPI, Reason: "gui " + verb + " by " + c.CertID, At: time.Now()}, "")
+		}
+		return &proto.ActionResult{OK: true, Instance: in.ID, Verb: verb}, nil
+	}
 
 	var req proto.InputRequest
 	switch verb {

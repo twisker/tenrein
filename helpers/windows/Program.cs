@@ -26,6 +26,12 @@ internal sealed class Params
 {
     [JsonPropertyName("window_id")] public string? WindowId { get; set; }
     [JsonPropertyName("pid")] public int Pid { get; set; }
+    [JsonPropertyName("labels")] public List<string>? Labels { get; set; }
+    [JsonPropertyName("text")] public string? Text { get; set; }
+    [JsonPropertyName("submit")] public bool Submit { get; set; } = true;
+    [JsonPropertyName("keys")] public List<string>? Keys { get; set; }
+    [JsonPropertyName("rel_x")] public double RelX { get; set; }
+    [JsonPropertyName("rel_y")] public double RelY { get; set; }
 }
 
 internal static class Program
@@ -39,6 +45,11 @@ internal static class Program
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int X, int Y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+    private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+    private const uint MOUSEEVENTF_LEFTUP = 0x0004;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT { public int Left, Top, Right, Bottom; }
@@ -75,6 +86,9 @@ internal static class Program
                     case "list_windows": HandleListWindows(req.Id); break;
                     case "ax_text": HandleAXText(req.Id, req.Params); break;
                     case "screenshot": HandleScreenshot(req.Id, req.Params); break;
+                    case "click_button": HandleClickButton(req.Id, req.Params); break;
+                    case "type_text": HandleTypeText(req.Id, req.Params); break;
+                    case "press_key": HandlePressKey(req.Id, req.Params); break;
                     default: EmitError(req.Id, $"unknown method {req.Method}"); break;
                 }
             }
@@ -230,5 +244,106 @@ internal static class Program
             width = w,
             height = h
         });
+    }
+
+    private static AutomationElement? FindByLabels(AutomationElement root, ControlType? wantType, List<string> labels, int depth, ref int count)
+    {
+        if (depth > 14 || count >= 800) return null;
+        count++;
+        try
+        {
+            if (wantType == null || root.Current.ControlType == wantType)
+            {
+                string name = root.Current.Name ?? "";
+                foreach (var lbl in labels)
+                {
+                    if (!string.IsNullOrEmpty(lbl) && name.Contains(lbl, StringComparison.OrdinalIgnoreCase))
+                        return root;
+                }
+            }
+            var walker = TreeWalker.ControlViewWalker;
+            var child = walker.GetFirstChild(root);
+            while (child != null && count < 800)
+            {
+                var hit = FindByLabels(child, wantType, labels, depth + 1, ref count);
+                if (hit != null) return hit;
+                child = walker.GetNextSibling(child);
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static void HandleClickButton(long id, Params? p)
+    {
+        if (p == null || !long.TryParse(p.WindowId, out long hwndVal)) { EmitError(id, "window_id required"); return; }
+        IntPtr hwnd = new IntPtr(hwndVal);
+        if (p.Labels != null && p.Labels.Count > 0)
+        {
+            var root = AutomationElement.FromHandle(hwnd);
+            int count = 0;
+            var btn = FindByLabels(root, ControlType.Button, p.Labels, 0, ref count);
+            if (btn != null && btn.TryGetCurrentPattern(InvokePattern.Pattern, out object pat) && pat is InvokePattern inv)
+            {
+                inv.Invoke();
+                Emit(id, new { ok = true, method = "uia", label = btn.Current.Name ?? "" });
+                return;
+            }
+        }
+        if (p.RelX > 0 && p.RelY > 0 && GetWindowRect(hwnd, out RECT rc))
+        {
+            SetForegroundWindow(hwnd);
+            Thread.Sleep(100);
+            int x = rc.Left + (int)((rc.Right - rc.Left) * p.RelX);
+            int y = rc.Top + (int)((rc.Bottom - rc.Top) * p.RelY);
+            SetCursorPos(x, y);
+            mouse_event(MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP, 0, 0, 0, UIntPtr.Zero);
+            Emit(id, new { ok = true, method = "coord", label = "" });
+            return;
+        }
+        EmitError(id, "matching button not found in UIA tree");
+    }
+
+    private static void HandleTypeText(long id, Params? p)
+    {
+        if (p == null || !long.TryParse(p.WindowId, out long hwndVal) || p.Text == null) { EmitError(id, "window_id and text required"); return; }
+        IntPtr hwnd = new IntPtr(hwndVal);
+        var root = AutomationElement.FromHandle(hwnd);
+        if (p.Labels != null && p.Labels.Count > 0)
+        {
+            int count = 0;
+            var edit = FindByLabels(root, ControlType.Edit, p.Labels, 0, ref count);
+            if (edit != null && edit.TryGetCurrentPattern(ValuePattern.Pattern, out object pat) && pat is ValuePattern vp)
+            {
+                edit.SetFocus();
+                vp.SetValue(p.Text);
+                if (p.Submit) System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+                Emit(id, new { ok = true });
+                return;
+            }
+        }
+        SetForegroundWindow(hwnd);
+        Thread.Sleep(100);
+        System.Windows.Forms.Clipboard.SetText(p.Text);
+        System.Windows.Forms.SendKeys.SendWait("^v");
+        if (p.Submit) System.Windows.Forms.SendKeys.SendWait("{ENTER}");
+        Emit(id, new { ok = true });
+    }
+
+    private static void HandlePressKey(long id, Params? p)
+    {
+        if (p == null || !long.TryParse(p.WindowId, out long hwndVal)) { EmitError(id, "window_id required"); return; }
+        SetForegroundWindow(new IntPtr(hwndVal));
+        Thread.Sleep(100);
+        foreach (var k in p.Keys ?? new List<string>())
+        {
+            switch (k.ToLowerInvariant())
+            {
+                case "enter": case "return": System.Windows.Forms.SendKeys.SendWait("{ENTER}"); break;
+                case "escape": case "esc": System.Windows.Forms.SendKeys.SendWait("{ESC}"); break;
+                case "ctrl-c": case "c-c": System.Windows.Forms.SendKeys.SendWait("^c"); break;
+            }
+        }
+        Emit(id, new { ok = true });
     }
 }

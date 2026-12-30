@@ -18,6 +18,12 @@ struct Request: Decodable {
 struct Params: Decodable {
     let window_id: String?
     let pid: Int32?
+    let labels: [String]?
+    let text: String?
+    let submit: Bool?
+    let keys: [String]?
+    let rel_x: Double?
+    let rel_y: Double?
 }
 
 struct Bounds: Encodable {
@@ -53,6 +59,16 @@ struct ScreenshotResult: Encodable {
     let data_base64: String
     let width: Int
     let height: Int
+}
+
+struct ClickResult: Encodable {
+    let ok: Bool
+    let method: String
+    let label: String
+}
+
+struct OkResult: Encodable {
+    let ok: Bool
 }
 
 struct Response<T: Encodable>: Encodable {
@@ -225,6 +241,193 @@ func handleScreenshot(id: Int64, params: Params?) {
     }
 }
 
+func findAXElement(_ el: AXUIElement, roles: Set<String>, labels: [String], depth: Int, count: inout Int) -> (AXUIElement, String)? {
+    if depth > 14 || count >= 800 { return nil }
+    count += 1
+
+    let role = axStringAttr(el, kAXRoleAttribute) ?? ""
+    if roles.isEmpty || roles.contains(role) {
+        let candidates = [
+            axStringAttr(el, kAXTitleAttribute) ?? "",
+            axStringAttr(el, kAXDescriptionAttribute) ?? "",
+            axStringAttr(el, kAXPlaceholderValueAttribute) ?? "",
+            axStringAttr(el, kAXValueAttribute) ?? ""
+        ]
+        for want in labels {
+            let lw = want.lowercased()
+            for c in candidates where !c.isEmpty {
+                if c.lowercased().contains(lw) {
+                    return (el, c)
+                }
+            }
+        }
+    }
+
+    var childrenVal: CFTypeRef?
+    if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenVal) == .success,
+       let children = childrenVal as? [AXUIElement] {
+        for child in children {
+            if let hit = findAXElement(child, roles: roles, labels: labels, depth: depth + 1, count: &count) {
+                return hit
+            }
+        }
+    }
+    return nil
+}
+
+func focusedAXWindow(pid: Int32) -> AXUIElement? {
+    let appEl = AXUIElementCreateApplication(pid)
+    var winVal: CFTypeRef?
+    if AXUIElementCopyAttributeValue(appEl, kAXFocusedWindowAttribute as CFString, &winVal) == .success,
+       let w = winVal {
+        return (w as! AXUIElement)
+    }
+    if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &winVal) == .success,
+       let wins = winVal as? [AXUIElement], let first = wins.first {
+        return first
+    }
+    return nil
+}
+
+func activateApp(pid: Int32) {
+    if let app = NSRunningApplication(processIdentifier: pid) {
+        app.activate(options: [])
+        usleep(120_000)
+    }
+}
+
+func postKey(_ keyCode: CGKeyCode, flags: CGEventFlags = []) {
+    if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
+        down.flags = flags
+        down.post(tap: .cghidEventTap)
+    }
+    if let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
+        up.flags = flags
+        up.post(tap: .cghidEventTap)
+    }
+}
+
+func clickAt(x: Double, y: Double) {
+    let pt = CGPoint(x: x, y: y)
+    if let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: pt, mouseButton: .left),
+       let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: pt, mouseButton: .left) {
+        down.post(tap: .cghidEventTap)
+        usleep(30_000)
+        up.post(tap: .cghidEventTap)
+    }
+}
+
+func windowBounds(wid: String) -> CGRect? {
+    guard let want = Int(wid),
+          let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+        return nil
+    }
+    for w in list {
+        if (w[kCGWindowNumber as String] as? Int) == want,
+           let b = w[kCGWindowBounds as String] as? [String: Any] {
+            return CGRect(
+                x: (b["X"] as? Double) ?? 0,
+                y: (b["Y"] as? Double) ?? 0,
+                width: (b["Width"] as? Double) ?? 0,
+                height: (b["Height"] as? Double) ?? 0
+            )
+        }
+    }
+    return nil
+}
+
+func handleClickButton(id: Int64, params: Params?) {
+    guard AXIsProcessTrusted() else {
+        emitError(id: id, message: "macOS Accessibility permission not granted")
+        return
+    }
+    guard let pid = params?.pid, pid > 0 else {
+        emitError(id: id, message: "pid is required")
+        return
+    }
+    let labels = params?.labels ?? []
+    if !labels.isEmpty, let win = focusedAXWindow(pid: pid) {
+        var count = 0
+        let btnRoles: Set<String> = [kAXButtonRole as String, "AXPopUpButton", "AXMenuItem"]
+        if let (el, matched) = findAXElement(win, roles: btnRoles, labels: labels, depth: 0, count: &count) {
+            if AXUIElementPerformAction(el, kAXPressAction as CFString) == .success {
+                emit(id: id, result: ClickResult(ok: true, method: "ax", label: matched))
+                return
+            }
+        }
+    }
+    if let rx = params?.rel_x, let ry = params?.rel_y, rx > 0, ry > 0,
+       let wid = params?.window_id, let rect = windowBounds(wid: wid) {
+        activateApp(pid: pid)
+        clickAt(x: rect.origin.x + rect.size.width * rx, y: rect.origin.y + rect.size.height * ry)
+        emit(id: id, result: ClickResult(ok: true, method: "coord", label: ""))
+        return
+    }
+    emitError(id: id, message: "matching button not found in accessibility tree")
+}
+
+func handleTypeText(id: Int64, params: Params?) {
+    guard AXIsProcessTrusted() else {
+        emitError(id: id, message: "macOS Accessibility permission not granted")
+        return
+    }
+    guard let pid = params?.pid, pid > 0, let text = params?.text else {
+        emitError(id: id, message: "pid and text are required")
+        return
+    }
+    let labels = params?.labels ?? []
+    if let win = focusedAXWindow(pid: pid) {
+        var count = 0
+        let inputRoles: Set<String> = [kAXTextAreaRole as String, kAXTextFieldRole as String, "AXWebArea"]
+        if let (el, _) = findAXElement(win, roles: inputRoles, labels: labels, depth: 0, count: &count) {
+            AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+            if AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, text as CFTypeRef) == .success {
+                if params?.submit ?? true {
+                    activateApp(pid: pid)
+                    postKey(36) // Return
+                }
+                emit(id: id, result: OkResult(ok: true))
+                return
+            }
+        }
+    }
+    // Fallback: activate app, copy to pasteboard, Cmd+V, optional Enter.
+    activateApp(pid: pid)
+    let pb = NSPasteboard.general
+    pb.clearContents()
+    pb.setString(text, forType: .string)
+    postKey(9, flags: .maskCommand) // Cmd+V
+    usleep(80_000)
+    if params?.submit ?? true {
+        postKey(36) // Return
+    }
+    emit(id: id, result: OkResult(ok: true))
+}
+
+func handlePressKey(id: Int64, params: Params?) {
+    guard AXIsProcessTrusted() else {
+        emitError(id: id, message: "macOS Accessibility permission not granted")
+        return
+    }
+    guard let pid = params?.pid, pid > 0 else {
+        emitError(id: id, message: "pid is required")
+        return
+    }
+    activateApp(pid: pid)
+    for k in params?.keys ?? [] {
+        switch k.lowercased() {
+        case "enter", "return": postKey(36)
+        case "escape", "esc": postKey(53)
+        case "tab": postKey(48)
+        case "space": postKey(49)
+        case "ctrl-c", "c-c": postKey(8, flags: .maskControl)
+        default: break
+        }
+        usleep(40_000)
+    }
+    emit(id: id, result: OkResult(ok: true))
+}
+
 // Main stdio JSON-lines loop.
 while let line = readLine(strippingNewline: true) {
     let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -243,6 +446,12 @@ while let line = readLine(strippingNewline: true) {
         handleAXText(id: req.id, params: req.params)
     case "screenshot":
         handleScreenshot(id: req.id, params: req.params)
+    case "click_button":
+        handleClickButton(id: req.id, params: req.params)
+    case "type_text":
+        handleTypeText(id: req.id, params: req.params)
+    case "press_key":
+        handlePressKey(id: req.id, params: req.params)
     default:
         emitError(id: req.id, message: "unknown method \(req.method)")
     }

@@ -27,3 +27,19 @@ screen_rules:
   - state: IDLE_DONE
     any:
       - '(?i)Message ChatGPT|Ask anything'
+actions:
+  approve:
+    button: ["Allow", "Confirm", "Approve", "Accept"]
+    keys: ["Enter"]
+  deny:
+    button: ["Deny", "Cancel", "Decline"]
+    keys: ["Escape"]
+  send:
+    input: ["Message ChatGPT", "Ask anything"]
+    submit: true
+  continue:
+    text: "continue"
+    submit: true
+  interrupt:
+    button: ["Stop generating", "Stop"]
+    keys: ["Escape"]

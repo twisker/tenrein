@@ -19,6 +19,7 @@ type Config struct {
 	Host    Host    `toml:"host"`
 	Network Network `toml:"network"`
 	GUI     GUI     `toml:"gui"`
+	Lights  Lights  `toml:"lights"`
 	Web     Web     `toml:"web"`
 	Notify  Notify  `toml:"notify"`
 	UI      UI      `toml:"ui"`
@@ -27,6 +28,7 @@ type Config struct {
 // GUI settings (PRD §7.11, FR-GUI-*).
 type GUI struct {
 	Enabled      *bool  `toml:"enabled,omitempty"`       // auto-detect GUI harnesses via tenrein-gui-helper (default true if helper installed)
+	Interactive  *bool  `toml:"interactive,omitempty"`   // allow click/type GUI actions (default true in v0.4, FR-GUI-05)
 	HelperPath   string `toml:"helper_path,omitempty"`   // optional explicit path to tenrein-gui-helper
 	PollSeconds  int    `toml:"poll_seconds,omitempty"`  // default 5
 	VisionEnable bool   `toml:"vision_enable,omitempty"` // optional vision LLM fallback when AX rules return UNKNOWN (default false, FR-GUI-03)
@@ -34,6 +36,15 @@ type GUI struct {
 	VisionModel  string `toml:"vision_model,omitempty"`  // e.g. "gpt-4o-mini"
 	VisionAPIKey string `toml:"vision_api_key,omitempty"`
 	VisionMinSec int    `toml:"vision_min_seconds,omitempty"` // per-window rate limit (default 60s)
+}
+
+// Lights settings for hardware traffic lights (FR-NOTIFY-07, ESP32 / MQTT / WS).
+type Lights struct {
+	Listen     string `toml:"listen,omitempty"`      // optional local/LAN HTTP+WS listener, e.g. "127.0.0.1:7436"
+	MQTTBroker string `toml:"mqtt_broker,omitempty"` // e.g. "192.168.1.5:1883"
+	MQTTTopic  string `toml:"mqtt_topic,omitempty"`  // default "tenrein/lights"
+	MQTTUser   string `toml:"mqtt_user,omitempty"`
+	MQTTPass   string `toml:"mqtt_pass,omitempty"`
 }
 
 // Web settings for the mobile web controller (M4, G8).
@@ -139,6 +150,13 @@ func (c *Config) Defaults() {
 	if c.GUI.Enabled == nil {
 		t := true
 		c.GUI.Enabled = &t
+	}
+	if c.GUI.Interactive == nil {
+		t := true
+		c.GUI.Interactive = &t
+	}
+	if c.Lights.MQTTTopic == "" {
+		c.Lights.MQTTTopic = "tenrein/lights"
 	}
 	if c.GUI.PollSeconds <= 0 {
 		c.GUI.PollSeconds = 5

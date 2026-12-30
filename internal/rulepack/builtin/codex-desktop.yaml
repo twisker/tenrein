@@ -26,3 +26,19 @@ screen_rules:
   - state: IDLE_DONE
     any:
       - '(?i)Ready|Ask Codex'
+actions:
+  approve:
+    button: ["Approve", "Allow", "Accept changes", "Allow command"]
+    keys: ["Enter"]
+  deny:
+    button: ["Deny", "Reject", "Cancel"]
+    keys: ["Escape"]
+  send:
+    input: ["Ask Codex", "Message"]
+    submit: true
+  continue:
+    text: "continue"
+    submit: true
+  interrupt:
+    button: ["Stop task", "Stop", "Cancel"]
+    keys: ["Escape"]
