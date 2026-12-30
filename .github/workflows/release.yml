@@ -9,21 +9,72 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  build-go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Build cross-platform binaries
-        run: make cross VERSION=${{ github.ref_name }}
+      - name: Cross-compile tenrein & Linux GUI helper
+        run: |
+          make cross VERSION=${{ github.ref_name }}
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/tenrein-gui-helper-linux-amd64 ./helpers/linux
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o dist/tenrein-gui-helper-linux-arm64 ./helpers/linux
+          (cd extensions && zip -r ../dist/tenrein-browser-extension.zip browser)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-go
+          path: dist/*
+
+  build-macos-helpers:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS GUI helper & menu-bar tray (arm64 + x86_64)
+        run: |
+          mkdir -p dist
+          swiftc -O -target arm64-apple-macos13 helpers/macos/main.swift -o dist/tenrein-gui-helper-darwin-arm64
+          swiftc -O -target x86_64-apple-macos13 helpers/macos/main.swift -o dist/tenrein-gui-helper-darwin-amd64
+          swiftc -O -target arm64-apple-macos13 -framework AppKit helpers/macos/tray.swift -o dist/tenrein-tray-darwin-arm64
+          swiftc -O -target x86_64-apple-macos13 -framework AppKit helpers/macos/tray.swift -o dist/tenrein-tray-darwin-amd64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/*
+
+  build-windows-helper:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build Windows GUI helper
+        shell: pwsh
+        run: |
+          mkdir dist -Force | Out-Null
+          dotnet publish helpers/windows/TenReinGuiHelper.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist/win-helper
+          Copy-Item dist/win-helper/TenReinGuiHelper.exe dist/tenrein-gui-helper-windows-amd64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/tenrein-gui-helper-windows-amd64.exe
+
+  publish:
+    needs: [build-go, build-macos-helpers, build-windows-helper]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-dist
+          merge-multiple: true
       - name: Checksums
         run: |
-          cd dist
+          cd all-dist
           sha256sum tenrein-* > checksums.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: dist/*
+          files: all-dist/*

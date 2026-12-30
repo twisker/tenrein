@@ -19,10 +19,16 @@ type Config struct {
 	Host    Host    `toml:"host"`
 	Network Network `toml:"network"`
 	GUI     GUI     `toml:"gui"`
+	Browser Browser `toml:"browser"`
 	Lights  Lights  `toml:"lights"`
 	Web     Web     `toml:"web"`
 	Notify  Notify  `toml:"notify"`
 	UI      UI      `toml:"ui"`
+}
+
+// Browser settings for the browser extension bridge (M6, FR-GUI-08).
+type Browser struct {
+	Listen string `toml:"listen,omitempty"` // loopback only, default "127.0.0.1:7437" ("off" to disable)
 }
 
 // GUI settings (PRD §7.11, FR-GUI-*).
@@ -67,11 +73,12 @@ type Network struct {
 
 // Node settings.
 type Node struct {
-	Name         string `toml:"name,omitempty"`
-	StallMinutes int    `toml:"stall_minutes,omitempty"`
-	HistoryDays  int    `toml:"history_days,omitempty"`
-	Tmux         *bool  `toml:"tmux,omitempty"`     // discover existing tmux panes (default true)
-	DSHAddr      string `toml:"dsh_addr,omitempty"` // DeepSeek Harness local API (default "127.0.0.1:3080", "off" to disable)
+	Name            string   `toml:"name,omitempty"`
+	StallMinutes    int      `toml:"stall_minutes,omitempty"`
+	HistoryDays     int      `toml:"history_days,omitempty"`
+	Tmux            *bool    `toml:"tmux,omitempty"`             // discover existing tmux panes (default true)
+	DSHAddr         string   `toml:"dsh_addr,omitempty"`         // DeepSeek Harness local API (default "127.0.0.1:3080", "off" to disable)
+	LaunchAllowlist []string `toml:"launch_allowlist,omitempty"` // extra harness binary names allowed for remote `instance.launch` (G10)
 }
 
 // Host settings.
@@ -131,6 +138,9 @@ func (c *Config) Defaults() {
 	}
 	if c.Node.DSHAddr == "" {
 		c.Node.DSHAddr = "127.0.0.1:3080"
+	}
+	if c.Browser.Listen == "" {
+		c.Browser.Listen = "127.0.0.1:7437"
 	}
 	if c.Host.Scrollback == 0 {
 		c.Host.Scrollback = 5000

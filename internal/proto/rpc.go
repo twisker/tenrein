@@ -142,3 +142,25 @@ type HandoffResult struct {
 	BundleDir     string `json:"bundle_dir"`
 	TargetHarness string `json:"target_harness"`
 }
+
+// LaunchParams remotely spawns a new hosted harness on a node (M6, G10).
+type LaunchParams struct {
+	Harness   string   `json:"harness"`
+	Dir       string   `json:"dir,omitempty"`
+	Account   string   `json:"account,omitempty"`
+	Protocol  string   `json:"protocol,omitempty"` // "" / "pty" | "acp" | "claude-json" | "codex-json"
+	Prompt    string   `json:"prompt,omitempty"`
+	Args      []string `json:"args,omitempty"`
+	CreateDir bool     `json:"create_dir,omitempty"`
+	Confirm   bool     `json:"confirm"`
+}
+
+// LaunchResult is returned by instance.launch.
+type LaunchResult struct {
+	OK         bool   `json:"ok"`
+	InstanceID string `json:"instance_id"`
+	Node       string `json:"node"`
+	Harness    string `json:"harness"`
+	Cwd        string `json:"cwd"`
+	Protocol   string `json:"protocol"`
+}

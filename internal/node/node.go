@@ -40,17 +40,20 @@ const (
 
 type inst struct {
 	proto.Instance
-	fuser        *state.Fuser
-	pack         *rulepack.Pack
-	sock         string // host socket ("" for hook-only / tmux / dsh)
-	tmuxTarget   string // non-empty for tmux-attached panes (FR-ADP-05)
-	dshBaseURL   string // non-empty for DeepSeek Harness local API (FR-ADP-04)
-	dshSessionID string
-	guiWin       *gui.Window // non-empty for GUI windows (FR-GUI-*)
-	guiAXText    string
-	lastEvent    time.Time
-	stoppedAt    time.Time
-	actMu        sync.Mutex // serialises actions (FR-ACT-10)
+	fuser          *state.Fuser
+	pack           *rulepack.Pack
+	sock           string // host socket ("" for hook-only / tmux / dsh)
+	tmuxTarget     string // non-empty for tmux-attached panes (FR-ADP-05)
+	dshBaseURL     string // non-empty for DeepSeek Harness local API (FR-ADP-04)
+	dshSessionID   string
+	guiWin         *gui.Window // non-empty for GUI windows (FR-GUI-*)
+	guiAXText      string
+	browserTabID   string // non-empty for browser-extension tabs (FR-GUI-08)
+	browserURL     string
+	browserSnippet string
+	lastEvent      time.Time
+	stoppedAt      time.Time
+	actMu          sync.Mutex // serialises actions (FR-ACT-10)
 }
 
 // Node is the daemon.
@@ -65,12 +68,13 @@ type Node struct {
 	info   proto.NodeInfo
 	mesh   *meshState
 
-	mu        sync.Mutex
-	guiHelper *gui.Client
-	insts     map[string]*inst
-	watching  map[string]bool
-	pending   map[string][]proto.HookEvent // hooks that arrived before the host hello
-	subs      map[chan proto.InstanceEvent]struct{}
+	mu          sync.Mutex
+	guiHelper   *gui.Client
+	insts       map[string]*inst
+	watching    map[string]bool
+	pending     map[string][]proto.HookEvent // hooks that arrived before the host hello
+	subs        map[chan proto.InstanceEvent]struct{}
+	browserCmds []BrowserCommand
 }
 
 // New creates a node using the default paths.
@@ -149,6 +153,7 @@ func (n *Node) Run(ctx context.Context) error {
 	go n.tmuxLoop(ctx)
 	go n.dshLoop(ctx)
 	go n.guiLoop(ctx)
+	go n.serveBrowserBridge(ctx)
 	go n.sweepLoop(ctx)
 	if n.cfg.Lights.Listen != "" {
 		go func() {

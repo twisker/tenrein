@@ -915,6 +915,8 @@ pre.screen.wrap { white-space: pre-wrap; overflow-wrap: break-word; }
     </div>
 
     <div class="topbar-actions">
+      <button type="button" class="tbtn tbtn-primary" id="btnLaunch" onclick="openLaunchModal()"></button>
+      <button type="button" class="tbtn" id="btnBatchApprove" hidden onclick="doBatchApprove()"></button>
       <button type="button" class="tbtn" id="btnTray" hidden onclick="minimizeToTray()"></button>
       <button type="button" class="tbtn" id="btnWidget" onclick="openWidgetModal()"></button>
       <button type="button" class="tbtn" id="btnTheme" onclick="toggleTheme()"></button>
@@ -978,6 +980,53 @@ pre.screen.wrap { white-space: pre-wrap; overflow-wrap: break-word; }
   </div>
 </div>
 
+<div class="modal-backdrop" id="launchModal" hidden onclick="if(event.target===this)closeLaunchModal()">
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="lModalTitle">
+    <div class="modal-head">
+      <span id="lModalTitle"></span>
+      <button type="button" class="tbtn" onclick="closeLaunchModal()" id="lClose"></button>
+    </div>
+    <form class="modal-body" onsubmit="event.preventDefault();submitLaunch();">
+      <div>
+        <label for="lNode" id="lblLNode" style="display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;"></label>
+        <select id="lNode" style="width:100%;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-input);color:var(--ink-1);"></select>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label for="lHarness" id="lblLHarness" style="display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;"></label>
+          <select id="lHarness" style="width:100%;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-input);color:var(--ink-1);">
+            <option value="claude">claude</option>
+            <option value="codex">codex</option>
+            <option value="gemini">gemini</option>
+            <option value="agy">agy</option>
+          </select>
+        </div>
+        <div>
+          <label for="lProto" id="lblLProto" style="display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;"></label>
+          <select id="lProto" style="width:100%;height:36px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-input);color:var(--ink-1);">
+            <option value="pty">PTY (standard)</option>
+            <option value="acp">ACP (JSON-RPC)</option>
+            <option value="claude-json">claude stream-json</option>
+            <option value="codex-json">codex JSONL</option>
+          </select>
+        </div>
+      </div>
+      <div>
+        <label for="lDir" id="lblLDir" style="display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;"></label>
+        <input id="lDir" type="text" placeholder="~/repos/my-project" style="width:100%;height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-input);color:var(--ink-1);">
+      </div>
+      <div>
+        <label for="lPrompt" id="lblLPrompt" style="display:block;font-size:12px;color:var(--ink-2);margin-bottom:4px;"></label>
+        <input id="lPrompt" type="text" style="width:100%;height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface-input);color:var(--ink-1);">
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" class="tbtn" onclick="closeLaunchModal()" id="lCancel"></button>
+        <button type="submit" class="tbtn tbtn-primary" id="lSubmit"></button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal-backdrop" id="widgetModal" hidden onclick="if(event.target===this)closeWidgetModal()">
   <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="wModalTitle">
     <div class="modal-head">
@@ -1025,7 +1074,13 @@ const I18N = {
     wCopyIOS: '复制 iOS Scriptable 小组件',
     wCopyAPI: '复制 Android JSON 接口',
     wIOSHint: 'iOS 粘贴到 Scriptable 即可添加到主屏；或直接将 /widget 添加到手机主屏：',
-    wCopied: '已复制到剪贴板', close: '关闭'
+    wCopied: '已复制到剪贴板', close: '关闭',
+    launch: '新建会话', batchApprove: '批量批准', handoff: '交接',
+    confirmBatch: n => `确认一次性批准全部 ${n} 个待审批实例？`,
+    handoffPrompt: '交接给哪个目标 Harness？（如 codex / claude / gemini）',
+    confirmHandoff: h => `确认生成交接包并在同目录启动 ${h} 接力？`,
+    lTitle: '远程启动新 Harness 会话', lNode: '目标机器', lHarness: 'Harness', lProto: '协议模式',
+    lDir: '工作目录（留空为目标机主目录）', lPrompt: '初始指令（可选）', lStart: '启动会话', cancel: '取消'
   },
   en: {
     all: 'All', needs: 'Needs me', back: 'Back', empty: 'No active harness instances',
@@ -1046,7 +1101,13 @@ const I18N = {
     wCopyIOS: 'Copy iOS Scriptable widget',
     wCopyAPI: 'Copy Android JSON URL',
     wIOSHint: 'Paste into iOS Scriptable for a native Home Screen widget, or Add /widget to Home Screen:',
-    wCopied: 'Copied to clipboard', close: 'Close'
+    wCopied: 'Copied to clipboard', close: 'Close',
+    launch: 'Launch', batchApprove: 'Approve all', handoff: 'Handoff',
+    confirmBatch: n => `Approve all ${n} waiting instances?`,
+    handoffPrompt: 'Target harness for handoff (e.g. codex, claude, gemini):',
+    confirmHandoff: h => `Create handoff bundle and launch ${h} in the same workspace?`,
+    lTitle: 'Launch remote harness session', lNode: 'Target node', lHarness: 'Harness', lProto: 'Protocol',
+    lDir: 'Working directory (empty = home)', lPrompt: 'Initial prompt (optional)', lStart: 'Launch', cancel: 'Cancel'
   }
 };
 
@@ -1093,6 +1154,16 @@ function applyI18n() {
   document.getElementById('wCopyAPI').textContent = T('wCopyAPI');
   document.getElementById('wIOSHint').textContent = T('wIOSHint');
   document.getElementById('wClose').textContent = T('close');
+  document.getElementById('btnLaunch').textContent = '+ ' + T('launch');
+  document.getElementById('lModalTitle').textContent = T('lTitle');
+  document.getElementById('lClose').textContent = T('close');
+  document.getElementById('lblLNode').textContent = T('lNode');
+  document.getElementById('lblLHarness').textContent = T('lHarness');
+  document.getElementById('lblLProto').textContent = T('lProto');
+  document.getElementById('lblLDir').textContent = T('lDir');
+  document.getElementById('lblLPrompt').textContent = T('lPrompt');
+  document.getElementById('lSubmit').textContent = T('lStart');
+  document.getElementById('lCancel').textContent = T('cancel');
   updateFilterLabels();
   renderNodes();
   renderList();
@@ -1214,6 +1285,10 @@ async function loadAll() {
     document.getElementById('statNodes').textContent = `${on}/${nodes.length || 1}`;
     document.getElementById('statNeeds').textContent = String(need);
     document.getElementById('statTotal').textContent = String(insts.length);
+    const waitingApprove = insts.filter(i => i.state.status === 'WAITING_APPROVAL' && (i.capabilities || []).includes('approve')).length;
+    const baBtn = document.getElementById('btnBatchApprove');
+    baBtn.hidden = waitingApprove < 2;
+    baBtn.textContent = `${T('batchApprove')} (${waitingApprove})`;
     const now = new Date();
     document.getElementById('boardUpdated').textContent = now.toTimeString().slice(0, 8);
     updateFilterLabels();
@@ -1360,6 +1435,7 @@ function renderDetailHeader() {
   btns += `<button type="button" class="tbtn" onclick="doAct('${esc(i.id)}','continue',0)">${esc(T('cont'))}</button>`;
   if (i.attach_level === 'B') {
     btns += `<button type="button" class="tbtn" onclick="doSwitch('${esc(i.id)}')">${esc(T('switchAcct'))}</button>`;
+    btns += `<button type="button" class="tbtn" onclick="doHandoff('${esc(i.id)}')">${esc(T('handoff'))}</button>`;
   }
   if (caps.includes('interrupt')) {
     btns += `<button type="button" class="tbtn tbtn-danger" onclick="doInterrupt('${esc(i.id)}')">${esc(T('interrupt'))}</button>`;
@@ -1471,6 +1547,60 @@ async function copyWidgetAPI() {
   try {
     await navigator.clipboard.writeText(`${location.origin}/api/widget`);
     toast(T('wCopied'));
+  } catch (e) { toast(T('err') + e.message); }
+}
+
+async function doBatchApprove() {
+  const n = (stateData.instances || []).filter(i => i.state.status === 'WAITING_APPROVAL' && (i.capabilities || []).includes('approve')).length;
+  if (!n || !confirm(I18N[lang].confirmBatch(n))) return;
+  try {
+    const res = await api('/api/batch-approve', { method: 'POST' });
+    toast(`${T('ok')}: ${res.approved}`);
+    await loadAll();
+  } catch (e) { toast(T('err') + e.message); }
+}
+
+async function doHandoff(id) {
+  const target = prompt(T('handoffPrompt'), 'codex');
+  if (!target) return;
+  if (!confirm(I18N[lang].confirmHandoff(target))) return;
+  try {
+    const res = await api('/api/handoff', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ id, target_harness: target.trim(), confirm: true })
+    });
+    toast(`${T('ok')}: -> ${res.target_harness} (${res.new_instance_id})`);
+    await loadAll();
+    if (res.new_instance_id) setTimeout(() => openDetail(res.new_instance_id), 800);
+  } catch (e) { toast(T('err') + e.message); }
+}
+
+function openLaunchModal() {
+  const sel = document.getElementById('lNode');
+  const online = (stateData.nodes || []).filter(n => n.online);
+  sel.innerHTML = online.length
+    ? online.map(n => `<option value="${esc(n.name)}">${esc(n.name)}</option>`).join('')
+    : '<option value="">local</option>';
+  document.getElementById('launchModal').hidden = false;
+}
+function closeLaunchModal() { document.getElementById('launchModal').hidden = true; }
+async function submitLaunch() {
+  const node = document.getElementById('lNode').value;
+  const harness = document.getElementById('lHarness').value;
+  const protocol = document.getElementById('lProto').value;
+  const dir = document.getElementById('lDir').value.trim();
+  const promptTxt = document.getElementById('lPrompt').value.trim();
+  try {
+    const res = await api('/api/launch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ node, harness, protocol, dir, prompt: promptTxt, confirm: true })
+    });
+    closeLaunchModal();
+    toast(`${T('ok')}: ${res.harness} (${res.instance_id})`);
+    await loadAll();
+    if (res.instance_id) setTimeout(() => openDetail(res.instance_id), 800);
   } catch (e) { toast(T('err') + e.message); }
 }
 

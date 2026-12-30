@@ -56,17 +56,18 @@ func RootKeyFile() string { return filepath.Join(KeysDir(), "root.key.json") }
 func RootCertFile() string {
 	return filepath.Join(KeysDir(), "root.crt")
 }
-func NodeKeyFile() string    { return filepath.Join(KeysDir(), "node.key") }
-func NodeCertFile() string   { return filepath.Join(KeysDir(), "node.crt") }
-func DeviceKeyFile() string  { return filepath.Join(KeysDir(), "device.key") }
-func DeviceCertFile() string { return filepath.Join(KeysDir(), "device.crt") }
-func IssuedCertsDir() string { return filepath.Join(KeysDir(), "issued") }
-func RosterFile() string     { return filepath.Join(Root(), "roster.json") }
-func NetConfigFile() string  { return filepath.Join(Root(), "easytier.toml") }
-func AccountsFile() string   { return filepath.Join(Root(), "accounts.json") }
-func ProfilesDir() string    { return filepath.Join(Root(), "profiles") }
-func HandoffsDir() string    { return filepath.Join(Root(), "handoffs") }
-func ToolsDir() string       { return filepath.Join(Root(), "tools") }
+func NodeKeyFile() string      { return filepath.Join(KeysDir(), "node.key") }
+func NodeCertFile() string     { return filepath.Join(KeysDir(), "node.crt") }
+func DeviceKeyFile() string    { return filepath.Join(KeysDir(), "device.key") }
+func DeviceCertFile() string   { return filepath.Join(KeysDir(), "device.crt") }
+func IssuedCertsDir() string   { return filepath.Join(KeysDir(), "issued") }
+func RosterFile() string       { return filepath.Join(Root(), "roster.json") }
+func NetConfigFile() string    { return filepath.Join(Root(), "easytier.toml") }
+func AccountsFile() string     { return filepath.Join(Root(), "accounts.json") }
+func ProfilesDir() string      { return filepath.Join(Root(), "profiles") }
+func HandoffsDir() string      { return filepath.Join(Root(), "handoffs") }
+func ToolsDir() string         { return filepath.Join(Root(), "tools") }
+func BrowserTokenFile() string { return filepath.Join(Root(), "browser.token") }
 
 // ProfileDir returns the isolated config directory for one harness profile.
 func ProfileDir(harness, name string) string {

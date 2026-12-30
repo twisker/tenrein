@@ -49,6 +49,8 @@ func Execute() int {
 		accountCmd(),
 		switchCmd(),
 		handoffCmd(),
+		launchCmd(),
+		browserCmd(),
 		batchCmd(),
 		notifyCmd(),
 		tuiCmd(),

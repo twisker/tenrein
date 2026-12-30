@@ -419,3 +419,119 @@ func TestOneLineInviteAndWhoami(t *testing.T) {
 		t.Fatalf("expected controlled remote_node inside host, got: %+v", whoHosted)
 	}
 }
+
+func TestRemoteLaunchOverMTLS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("e2e")
+	}
+	base, err := os.MkdirTemp("/tmp", "trn-m6-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(base)
+
+	bin := filepath.Join(base, "tenrein")
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/tenrein").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	realDir := filepath.Join(base, "real")
+	projDir := filepath.Join(base, "proj-m6")
+	_ = os.MkdirAll(realDir, 0o755)
+	_ = os.MkdirAll(projDir, 0o755)
+	_ = os.WriteFile(filepath.Join(realDir, "claude"), []byte(fakeClaude), 0o755)
+
+	ctlHome := filepath.Join(base, "ctl")
+	workerHome := filepath.Join(base, "worker")
+	for _, d := range []string{ctlHome, workerHome} {
+		_ = os.MkdirAll(d, 0o700)
+	}
+	_ = os.WriteFile(filepath.Join(ctlHome, "config.toml"), []byte("[node]\nname = \"ctl\"\n[network]\nprovider = \"manual\"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(workerHome, "config.toml"), []byte("[node]\nname = \"worker-m6\"\n[network]\nprovider = \"manual\"\nport = 17453\nlisten_addrs = [\"127.0.0.1\"]\n[browser]\nlisten = \"off\"\n"), 0o600)
+
+	runIn := func(home string, args ...string) (string, error) {
+		c := exec.Command(bin, args...)
+		c.Env = append(os.Environ(), "TENREIN_HOME="+home, "PATH="+realDir+":"+os.Getenv("PATH"))
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+
+	if out, err := runIn(ctlHome, "setup", "--yes", "--controller", "--no-service", "--no-shims", "--no-hooks", "--no-easytier", "--json"); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	invOut, err := runIn(ctlHome, "node", "invite", "--name", "worker-m6", "--addr", "127.0.0.1:17453", "--json")
+	if err != nil {
+		t.Fatalf("invite: %v\n%s", err, invOut)
+	}
+	var inv struct {
+		InviteCode string `json:"invite_code"`
+	}
+	_ = json.Unmarshal([]byte(invOut), &inv)
+	if out, err := runIn(workerHome, "node", "redeem", inv.InviteCode, "--port", "17453", "--no-service", "--no-setup", "--no-easytier", "--json"); err != nil {
+		t.Fatalf("redeem: %v\n%s", err, out)
+	}
+
+	nodeCmd := exec.Command(bin, "node", "run")
+	nodeCmd.Env = append(os.Environ(), "TENREIN_HOME="+workerHome, "PATH="+realDir+":"+os.Getenv("PATH"))
+	if err := nodeCmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = nodeCmd.Process.Signal(os.Interrupt)
+		_ = nodeCmd.Wait()
+	})
+
+	// Wait until worker-m6 is online.
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		out, err := runIn(ctlHome, "node", "list", "--json")
+		if err == nil && strings.Contains(out, `"ONLINE"`) {
+			break
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+
+	// Non-allowlisted arbitrary command must be rejected.
+	if out, err := runIn(ctlHome, "launch", "/bin/sh", "--node", "worker-m6", "--dir", projDir, "-y"); err == nil {
+		t.Fatalf("expected non-allowlisted command to fail, got:\n%s", out)
+	}
+
+	// Remotely launch claude over mTLS!
+	launchOut, err := runIn(ctlHome, "launch", "claude", "--node", "worker-m6", "--dir", projDir, "-y", "--json")
+	if err != nil {
+		t.Fatalf("remote launch claude: %v\n%s", err, launchOut)
+	}
+	var lres proto.LaunchResult
+	if err := json.Unmarshal([]byte(launchOut), &lres); err != nil || !lres.OK || lres.InstanceID == "" {
+		t.Fatalf("bad launch result: %v %+v\n%s", err, lres, launchOut)
+	}
+
+	// Wait for remotely launched claude to reach WAITING_APPROVAL, then approve & stop cleanly.
+	var seen bool
+	deadline = time.Now().Add(12 * time.Second)
+	for time.Now().Before(deadline) {
+		out, err := runIn(ctlHome, "ls", "--json")
+		if err == nil {
+			var list []proto.Instance
+			if json.Unmarshal([]byte(out), &list) == nil {
+				for _, in := range list {
+					if in.ID == lres.InstanceID && in.State.Status == state.WaitingApproval {
+						seen = true
+						break
+					}
+				}
+			}
+		}
+		if seen {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !seen {
+		out, _ := runIn(ctlHome, "ls")
+		t.Fatalf("remotely launched instance %s did not reach WAITING_APPROVAL:\n%s", lres.InstanceID, out)
+	}
+	if out, err := runIn(ctlHome, "approve", lres.InstanceID); err != nil {
+		t.Fatalf("approve launched instance: %v\n%s", err, out)
+	}
+	_, _ = runIn(ctlHome, "send", lres.InstanceID, "bye")
+}

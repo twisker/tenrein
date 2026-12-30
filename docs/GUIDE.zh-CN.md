@@ -1,10 +1,10 @@
-# TenRein（十驾）使用指南与教程（v0.4）
+# TenRein（十驾）使用指南与教程（v0.5）
 
 > **驽马十驾，功在不舍。** ——《荀子·劝学》
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-本文档介绍如何一键安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.4（M1–M5 全部核心功能 + 零配置一键安装与 Harness 自安装 Skill）**。
+本文档介绍如何一键安装、配置、组网和日常使用 TenRein（命令行短别名 `trn`），完整覆盖 **v0.5（M1–M6 全部里程碑：零配置安装、多机去中心化组网、运维换号交接、GUI 交互与托盘/小组件、远程启动、结构化协议与浏览器扩展）**。
 
 ---
 
@@ -593,12 +593,14 @@ trn watch
 trn history <id> [-n 50]
 trn audit [--node <name>] [-n 50]
 
-# 账号换号、跨 Harness 交接与批量操作
+# 账号换号、跨 Harness 交接、远程启动与浏览器扩展
 trn account add <harness> --name <profile> [--env VAR] [--no-login]
 trn account list [harness] [--node <name>]
 trn account remove <harness> <name> [--purge]
 trn switch <id> [profile] [-y]
 trn handoff <id> --to <target-harness> [--account <profile>] [--edit] [--preview] [-y]
+trn launch <harness> [--node <name>] [--dir <path>] [--protocol pty|acp|claude-json|codex-json] [--prompt <msg>] [-y]
+trn browser token              # 获取/生成浏览器扩展本机桥接令牌
 trn batch approve|deny [--all-waiting] [--node <name>] [id...]
 trn batch send --text <msg> [--all-idle] [--node <name>] [id...]
 
@@ -743,3 +745,38 @@ trn doctor
 tenrein uninstall           # 还原 PATH、移除 shim、清理 hooks、卸载自启服务（默认保留 ~/.tenrein 数据目录）
 tenrein uninstall --purge   # 同时删除 ~/.tenrein（含密钥、名册、配置、历史）
 ```
+
+---
+
+## 18. 远程启动、结构化协议与浏览器扩展（M6 / v0.5）
+
+### 远程启动 Harness（G10）
+
+在主控制器或桌面/手机界面直接向任意在线远程节点拉起新的受管 AI 会话（需要证书具备 `spawn` 或 `admin` 权限，仅允许白名单内的 harness 名称，可在 `config.toml` 的 `node.launch_allowlist` 追加自定义命令）：
+
+```sh
+trn launch claude --node linux-build --dir /srv/my-app --prompt "先跑一下测试并总结失败原因" -y
+```
+
+也可直接在 `trn desktop` / `trn web` 顶栏点击 **「+ 新建会话」** 选择目标机器、Harness、协议模式与工作目录。
+
+### 结构化协议适配器（FR-ADP-08）
+
+除了经典 PTY 托管，TenRein 支持以类型化 JSON/JSON-RPC 事件直接驱动代理，彻底摆脱终端正则猜测：
+
+- **ACP（Agent Client Protocol）**：`trn host --protocol acp -- <acp-agent>`
+- **Claude Code stream-json**：`trn launch claude --protocol claude-json --dir ~/repo -y -- --output-format stream-json --input-format stream-json`
+- **Codex JSONL**：`trn launch codex --protocol codex-json --dir ~/repo -y -- --json`
+
+所有结构化会话统一暴露 `WAITING_APPROVAL` / `RUNNING` / `IDLE_DONE` / `BLOCKED_QUOTA` 状态与远程审批/发消息/中断操作。
+
+### 浏览器扩展接入网页版 AI（FR-GUI-08）
+
+支持把浏览器中打开的 **ChatGPT（chatgpt.com）、Claude（claude.ai）、Gemini（gemini.google.com）、DeepSeek（chat.deepseek.com）** 标签页统一纳入 TenRein 红绿灯调度板、桌面托盘与手机纯红绿灯小组件：
+
+1. 在运行浏览器的机器上获取本机桥接令牌（桥接服务仅监听 `127.0.0.1:7437`，且仅放行浏览器扩展源，绝不对公网暴露）：
+   ```sh
+   tenrein browser token
+   ```
+2. 打开 Chrome / Edge / Brave 的 `chrome://extensions`，开启「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择仓库下的 `extensions/browser/` 目录。
+3. 点击浏览器工具栏上的 TenRein 扩展图标，粘贴令牌并点击 **Save & Connect**，已打开的网页版 AI 会话立即出现在 `trn ls` / `trn tui` / `trn desktop` / `trn web` 中。

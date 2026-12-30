@@ -77,6 +77,15 @@ func (n *Node) Snapshot(ctx context.Context, in *inst, lines int, styled bool) (
 	if in.guiWin != nil {
 		return n.guiSnapshot(ctx, in)
 	}
+	if in.browserTabID != "" {
+		n.mu.Lock()
+		txt := in.browserSnippet
+		if txt == "" {
+			txt = in.browserURL
+		}
+		n.mu.Unlock()
+		return &proto.Snapshot{Cols: 100, Rows: 32, Screen: txt, At: time.Now()}, nil
+	}
 	if in.sock == "" {
 		return nil, proto.Errf(proto.CodeUnsupported, "instance %s has no live screen (attach level %s)", in.ID, in.AttachLevel)
 	}
@@ -224,6 +233,17 @@ func (n *Node) act(ctx context.Context, c Caller, in *inst, verb string, p proto
 			n.apply(in.ID, state.Report{Status: state.Running, Source: state.SrcAPI, Reason: "gui " + verb + " by " + c.CertID, At: time.Now()}, "")
 		}
 		return &proto.ActionResult{OK: true, Instance: in.ID, Verb: verb}, nil
+	}
+	if in.browserTabID != "" {
+		if verb == "send" && p.Text == "" {
+			return nil, proto.Errf(proto.CodeInvalidParams, "empty text")
+		}
+		n.enqueueBrowserCommand(in.browserTabID, verb, p.Text)
+		switch verb {
+		case "approve", "deny", "send", "continue":
+			n.apply(in.ID, state.Report{Status: state.Running, Source: state.SrcAPI, Reason: "browser " + verb + " by " + c.CertID, At: time.Now()}, "")
+		}
+		return &proto.ActionResult{OK: true, Instance: in.ID, Verb: verb, Queued: true}, nil
 	}
 
 	var req proto.InputRequest

@@ -1,10 +1,10 @@
-# TenRein User Guide & Tutorial (v0.4)
+# TenRein User Guide & Tutorial (v0.5)
 
 > **驽马十驾，功在不舍。** — *Xunzi*
 >
 > *My horses may be slow, but I hold ten reins — success lies in perseverance.*
 
-This guide covers zero-friction installation, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.4 (M1–M5 complete + one-click auto-setup & Agent Skill for harness self-installation)**.
+This guide covers zero-friction installation, configuring, meshing multiple machines, and operating TenRein (CLI alias: `trn`) for **v0.5 (M1–M6 complete: zero-config setup, decentralized mesh, account switch/handoff, GUI/tray/mobile widgets, remote launch, structured protocols & browser extension)**.
 
 ---
 
@@ -586,12 +586,14 @@ trn watch
 trn history <id> [-n 50]
 trn audit [--node <name>] [-n 50]
 
-# Account Switching, Cross-Harness Handoff & Batch Actions
+# Account Switching, Cross-Harness Handoff, Remote Launch & Browser Bridge
 trn account add <harness> --name <profile> [--env VAR] [--no-login]
 trn account list [harness] [--node <name>]
 trn account remove <harness> <name> [--purge]
 trn switch <id> [profile] [-y]
 trn handoff <id> --to <target-harness> [--account <profile>] [--edit] [--preview] [-y]
+trn launch <harness> [--node <name>] [--dir <path>] [--protocol pty|acp|claude-json|codex-json] [--prompt <msg>] [-y]
+trn browser token              # Print/generate local bearer token for the MV3 browser extension
 trn batch approve|deny [--all-waiting] [--node <name>] [id...]
 trn batch send --text <msg> [--all-idle] [--node <name>] [id...]
 
@@ -736,3 +738,38 @@ Checks version, config, local node, PKI keys/certs, Roster, EasyTier network, ru
 tenrein uninstall           # reverts PATH, removes shims, hooks, and service (keeps ~/.tenrein)
 tenrein uninstall --purge   # also deletes ~/.tenrein (keys, roster, config, history)
 ```
+
+---
+
+## 18. Remote Launch, Structured Protocols & Browser Extension (M6 / v0.5)
+
+### Remote Launch (G10)
+
+Launch a new managed AI harness directly on any online remote node (requires `spawn` or `admin` cert scope; restricted to an allowlist of harness names, extensible via `node.launch_allowlist` in `config.toml`):
+
+```sh
+trn launch claude --node linux-build --dir /srv/my-app --prompt "Run tests and summarize failures" -y
+```
+
+Or click **+ Launch** right in the `trn desktop` / `trn web` top bar to pick the target node, harness, protocol mode, and working directory.
+
+### Structured Protocol Adapters (FR-ADP-08)
+
+Alongside classic PTY hosting, TenRein natively hosts structured stdio JSON / JSON-RPC agents without relying on terminal regexes:
+
+- **ACP (Agent Client Protocol)**: `trn host --protocol acp -- <acp-agent>`
+- **Claude Code stream-json**: `trn launch claude --protocol claude-json --dir ~/repo -y -- --output-format stream-json --input-format stream-json`
+- **Codex JSONL**: `trn launch codex --protocol codex-json --dir ~/repo -y -- --json`
+
+Structured sessions map directly to `WAITING_APPROVAL`, `RUNNING`, `IDLE_DONE`, and `BLOCKED_QUOTA`, supporting remote approve/deny/send/interrupt identically to PTY sessions.
+
+### Browser Extension for Web AI Harnesses (FR-GUI-08)
+
+Bring open browser tabs for **ChatGPT (`chatgpt.com`), Claude (`claude.ai`), Gemini (`gemini.google.com`), and DeepSeek (`chat.deepseek.com`)** into the same TenRein fleet console, system tray, and mobile lights-only widget:
+
+1. Print your node's local bridge token (bound strictly to `127.0.0.1:7437`, accepting extension origins only):
+   ```sh
+   tenrein browser token
+   ```
+2. Open `chrome://extensions` in Chrome / Edge / Brave, enable **Developer mode**, click **Load unpacked**, and select `extensions/browser/`.
+3. Open the TenRein extension popup, paste the token, and click **Save & Connect**. Active web AI tabs immediately show up across `trn ls`, `trn tui`, `trn desktop`, and `trn web`.

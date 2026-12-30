@@ -43,6 +43,12 @@ func (f *fakeBackend) Accounts(_ context.Context, _ string) ([]proto.Profile, er
 func (f *fakeBackend) SwitchAccount(_ context.Context, p proto.AccountSwitchParams) (*proto.ActionResult, error) {
 	return &proto.ActionResult{OK: true, Instance: p.ID, Verb: "account.switch"}, nil
 }
+func (f *fakeBackend) Handoff(_ context.Context, p proto.HandoffExecuteParams) (*proto.HandoffResult, error) {
+	return &proto.HandoffResult{OK: true, NewInstanceID: "new1", TargetHarness: p.TargetHarness}, nil
+}
+func (f *fakeBackend) Launch(_ context.Context, nodeName string, p proto.LaunchParams) (*proto.LaunchResult, error) {
+	return &proto.LaunchResult{OK: true, InstanceID: "lch1", Node: nodeName, Harness: p.Harness, Cwd: p.Dir}, nil
+}
 
 func TestMobileWebAuthAndApproveS2(t *testing.T) {
 	fb := &fakeBackend{}

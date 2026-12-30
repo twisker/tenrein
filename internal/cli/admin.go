@@ -16,6 +16,7 @@ import (
 	"github.com/twisker/tenrein/internal/launcher"
 	"github.com/twisker/tenrein/internal/node"
 	"github.com/twisker/tenrein/internal/paths"
+	"github.com/twisker/tenrein/internal/protocol"
 	"github.com/twisker/tenrein/internal/rulepack"
 	"github.com/twisker/tenrein/internal/shim"
 )
@@ -225,12 +226,12 @@ func hookCmd() *cobra.Command {
 
 func hostCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:                "host [--headless] [--session-id <id>] [--account <name>] [--dir <dir>] -- <command> [args...]",
-		Short:              "Run a command inside a managed PTY (normally invoked by the shim)",
+		Use:                "host [--headless] [--protocol pty|acp|claude-json|codex-json] [--session-id <id>] [--account <name>] [--dir <dir>] -- <command> [args...]",
+		Short:              "Run a command inside a managed PTY or structured protocol adapter",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var headless bool
-			var sessionID, account, dir string
+			var sessionID, account, dir, protoMode string
 			for len(args) > 0 {
 				switch args[0] {
 				case "--":
@@ -239,6 +240,12 @@ func hostCmd() *cobra.Command {
 				case "--headless":
 					headless = true
 					args = args[1:]
+				case "--protocol":
+					if len(args) < 2 {
+						return fmt.Errorf("--protocol requires a value")
+					}
+					protoMode = args[1]
+					args = args[2:]
 				case "--session-id":
 					if len(args) < 2 {
 						return fmt.Errorf("--session-id requires a value")
@@ -273,6 +280,21 @@ func hostCmd() *cobra.Command {
 					return fmt.Errorf("%s: %w", real, err)
 				}
 				real = r
+			}
+			if protoMode != "" && protoMode != "pty" {
+				code, err := protocol.RunHosted(protocol.RunnerOptions{
+					SessionID: sessionID,
+					Name:      name,
+					Argv:      shim.Command(real, args[1:]),
+					Real:      real,
+					Cwd:       dir,
+					Account:   account,
+					Mode:      protocol.Mode(protoMode),
+				})
+				if err != nil {
+					return err
+				}
+				os.Exit(code)
 			}
 			if headless {
 				cfg, _ := config.Load()

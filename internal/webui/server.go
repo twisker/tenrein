@@ -96,6 +96,8 @@ type Backend interface {
 	Act(ctx context.Context, verb string, p proto.SendParams) (*proto.ActionResult, error)
 	Accounts(ctx context.Context, id string) ([]proto.Profile, error)
 	SwitchAccount(ctx context.Context, p proto.AccountSwitchParams) (*proto.ActionResult, error)
+	Handoff(ctx context.Context, p proto.HandoffExecuteParams) (*proto.HandoffResult, error)
+	Launch(ctx context.Context, nodeName string, p proto.LaunchParams) (*proto.LaunchResult, error)
 }
 
 // PoolBackend adapts a multi-node *client.Pool to Backend.
@@ -160,6 +162,31 @@ func (b *PoolBackend) SwitchAccount(ctx context.Context, p proto.AccountSwitchPa
 	p.ID = in.ID
 	var res proto.ActionResult
 	if err := c.Call(ctx, "account.switch", p, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (b *PoolBackend) Handoff(ctx context.Context, p proto.HandoffExecuteParams) (*proto.HandoffResult, error) {
+	c, in, err := b.Pool.Resolve(ctx, p.ID)
+	if err != nil {
+		return nil, err
+	}
+	p.ID = in.ID
+	var res proto.HandoffResult
+	if err := c.Call(ctx, "handoff.execute", p, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (b *PoolBackend) Launch(ctx context.Context, nodeName string, p proto.LaunchParams) (*proto.LaunchResult, error) {
+	c, err := b.Pool.NodeClient(ctx, nodeName)
+	if err != nil {
+		return nil, err
+	}
+	var res proto.LaunchResult
+	if err := c.Call(ctx, "instance.launch", p, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -485,6 +512,54 @@ func HandlerWithOptions(b Backend, token string, opts Options) http.Handler {
 			return
 		}
 		writeJSON(w, 200, res)
+	})
+	mux.HandleFunc("POST /api/handoff", func(w http.ResponseWriter, r *http.Request) {
+		var req proto.HandoffExecuteParams
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		res, err := b.Handoff(r.Context(), req)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	mux.HandleFunc("POST /api/launch", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Node string `json:"node"`
+			proto.LaunchParams
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		res, err := b.Launch(r.Context(), req.Node, req.LaunchParams)
+		if err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+	mux.HandleFunc("POST /api/batch-approve", func(w http.ResponseWriter, r *http.Request) {
+		p, err := b.List(r.Context())
+		if err != nil {
+			writeJSON(w, 502, map[string]string{"error": err.Error()})
+			return
+		}
+		approved := 0
+		var errs []string
+		for _, in := range p.Instances {
+			if in.State.Status == state.WaitingApproval && in.Has(proto.CapApprove) {
+				if _, aerr := b.Act(r.Context(), "approve", proto.SendParams{IDParams: proto.IDParams{ID: in.ID, Rev: in.State.Rev}}); aerr != nil {
+					errs = append(errs, in.ID+": "+aerr.Error())
+				} else {
+					approved++
+				}
+			}
+		}
+		writeJSON(w, 200, map[string]any{"ok": len(errs) == 0, "approved": approved, "errors": errs})
 	})
 	mux.HandleFunc("POST /api/window/minimize", func(w http.ResponseWriter, r *http.Request) {
 		if opts.OnMinimize != nil {

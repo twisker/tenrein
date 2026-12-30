@@ -11,18 +11,21 @@ import (
 
 // Attach levels (PRD Appendix A).
 const (
-	AttachAPI    = "A" // local structured API (dsh)
-	AttachHost   = "B" // managed PTY via shim/host: full control
-	AttachHook   = "C" // hooks / logs only: read-only
-	AttachGUI    = "D" // GUI accessibility
-	KindCLI      = "cli"
-	KindWeb      = "web"
-	KindGUI      = "gui"
-	CapRead      = "read"
-	CapInput     = "input"
-	CapApprove   = "approve"
-	CapInterrupt = "interrupt"
-	CapAttach    = "attach"
+	AttachAPI     = "A" // local structured API (dsh)
+	AttachHost    = "B" // managed PTY via shim/host: full control
+	AttachHook    = "C" // hooks / logs only: read-only
+	AttachGUI     = "D" // GUI accessibility
+	AttachBrowser = "E" // browser extension bridge (M6, FR-GUI-08)
+	AttachProto   = "P" // structured protocol adapter: ACP / JSONL (M6, FR-ADP-08)
+	KindCLI       = "cli"
+	KindWeb       = "web"
+	KindGUI       = "gui"
+	KindBrowser   = "browser"
+	CapRead       = "read"
+	CapInput      = "input"
+	CapApprove    = "approve"
+	CapInterrupt  = "interrupt"
+	CapAttach     = "attach"
 )
 
 // HostInfo is what a host session reports about itself.

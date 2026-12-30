@@ -245,6 +245,17 @@ func (n *Node) dispatch(ctx context.Context, c Caller, req proto.Request) proto.
 		}
 		return ok(req.ID, res)
 
+	case "instance.launch":
+		p, e := decode[proto.LaunchParams](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		res, e := n.Launch(ctx, c, p)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		return ok(req.ID, res)
+
 	case "audit.query":
 		if e := need(ScopeAdmin); e != nil {
 			return fail(req.ID, e)
@@ -477,6 +488,22 @@ func (b *nodeWebBackend) Accounts(_ context.Context, id string) ([]proto.Profile
 
 func (b *nodeWebBackend) SwitchAccount(ctx context.Context, p proto.AccountSwitchParams) (*proto.ActionResult, error) {
 	res, perr := b.n.SwitchAccount(ctx, b.c, p)
+	if perr != nil {
+		return nil, perr
+	}
+	return res, nil
+}
+
+func (b *nodeWebBackend) Handoff(ctx context.Context, p proto.HandoffExecuteParams) (*proto.HandoffResult, error) {
+	res, perr := b.n.ExecuteHandoff(ctx, b.c, p)
+	if perr != nil {
+		return nil, perr
+	}
+	return res, nil
+}
+
+func (b *nodeWebBackend) Launch(ctx context.Context, _ string, p proto.LaunchParams) (*proto.LaunchResult, error) {
+	res, perr := b.n.Launch(ctx, b.c, p)
 	if perr != nil {
 		return nil, perr
 	}
