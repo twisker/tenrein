@@ -48,6 +48,18 @@ func (s *Session) handler() http.Handler {
 			writeJSON(w, 200, map[string]any{"ok": true, "queued": queued})
 		}
 	})
+	mux.HandleFunc("POST /restart", func(w http.ResponseWriter, r *http.Request) {
+		var req proto.RestartRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := s.Restart(r.Context(), req); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "info": s.Info()})
+	})
 	mux.HandleFunc("GET /events", s.handleEvents)
 	mux.HandleFunc("GET /attach", s.handleAttach)
 	return mux
@@ -146,7 +158,9 @@ func (s *Session) handleAttach(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			s.writeMu.Lock()
-			_, _ = s.proc.Write(data)
+			if p := s.currentProc(); p != nil {
+				_, _ = p.Write(data)
+			}
 			s.writeMu.Unlock()
 		}
 	}()

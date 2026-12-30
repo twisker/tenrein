@@ -12,9 +12,11 @@ import (
 
 	"github.com/twisker/tenrein/internal/config"
 	"github.com/twisker/tenrein/internal/hook"
+	"github.com/twisker/tenrein/internal/host"
 	"github.com/twisker/tenrein/internal/launcher"
 	"github.com/twisker/tenrein/internal/node"
 	"github.com/twisker/tenrein/internal/paths"
+	"github.com/twisker/tenrein/internal/rulepack"
 	"github.com/twisker/tenrein/internal/shim"
 )
 
@@ -222,15 +224,45 @@ func hookCmd() *cobra.Command {
 
 func hostCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:                "host -- <command> [args...]",
+		Use:                "host [--headless] [--session-id <id>] [--account <name>] [--dir <dir>] -- <command> [args...]",
 		Short:              "Run a command inside a managed PTY (normally invoked by the shim)",
 		DisableFlagParsing: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) > 0 && args[0] == "--" {
-				args = args[1:]
+			var headless bool
+			var sessionID, account, dir string
+			for len(args) > 0 {
+				switch args[0] {
+				case "--":
+					args = args[1:]
+					goto run
+				case "--headless":
+					headless = true
+					args = args[1:]
+				case "--session-id":
+					if len(args) < 2 {
+						return fmt.Errorf("--session-id requires a value")
+					}
+					sessionID = args[1]
+					args = args[2:]
+				case "--account":
+					if len(args) < 2 {
+						return fmt.Errorf("--account requires a value")
+					}
+					account = args[1]
+					args = args[2:]
+				case "--dir":
+					if len(args) < 2 {
+						return fmt.Errorf("--dir requires a value")
+					}
+					dir = args[1]
+					args = args[2:]
+				default:
+					goto run
+				}
 			}
+		run:
 			if len(args) == 0 {
-				return fmt.Errorf("usage: tenrein host -- <command> [args...]")
+				return fmt.Errorf("usage: tenrein host [--headless] -- <command> [args...]")
 			}
 			name := shim.CommandName(args[0])
 			real := args[0]
@@ -240,6 +272,26 @@ func hostCmd() *cobra.Command {
 					return fmt.Errorf("%s: %w", real, err)
 				}
 				real = r
+			}
+			if headless {
+				cfg, _ := config.Load()
+				reg := rulepack.NewRegistry(paths.Adapters())
+				code, err := host.Run(host.Options{
+					SessionID:  sessionID,
+					Name:       name,
+					Argv:       shim.Command(real, args[1:]),
+					Real:       real,
+					Dir:        dir,
+					Pack:       reg.ForCommand(name),
+					Scrollback: cfg.Host.Scrollback,
+					BusyPolicy: cfg.Host.BusyPolicy,
+					Headless:   true,
+					Account:    account,
+				})
+				if err != nil {
+					return err
+				}
+				os.Exit(code)
 			}
 			os.Exit(launcher.Launch(name, real, shim.Command(real, args[1:])))
 			return nil

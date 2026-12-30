@@ -39,12 +39,15 @@ type Node struct {
 	Name         string `toml:"name,omitempty"`
 	StallMinutes int    `toml:"stall_minutes,omitempty"`
 	HistoryDays  int    `toml:"history_days,omitempty"`
+	Tmux         *bool  `toml:"tmux,omitempty"`     // discover existing tmux panes (default true)
+	DSHAddr      string `toml:"dsh_addr,omitempty"` // DeepSeek Harness local API (default "127.0.0.1:3080", "off" to disable)
 }
 
 // Host settings.
 type Host struct {
-	Scrollback int    `toml:"scrollback,omitempty"`
-	BusyPolicy string `toml:"busy_policy,omitempty"` // queue | reject
+	Scrollback  int    `toml:"scrollback,omitempty"`
+	BusyPolicy  string `toml:"busy_policy,omitempty"` // queue | reject
+	DetachOnHUP bool   `toml:"detach_on_hup,omitempty"`
 }
 
 // Notify settings (FR-NOTIFY-*).
@@ -90,6 +93,13 @@ func (c *Config) Defaults() {
 	}
 	if c.Node.HistoryDays == 0 {
 		c.Node.HistoryDays = 7
+	}
+	if c.Node.Tmux == nil {
+		t := true
+		c.Node.Tmux = &t
+	}
+	if c.Node.DSHAddr == "" {
+		c.Node.DSHAddr = "127.0.0.1:3080"
 	}
 	if c.Host.Scrollback == 0 {
 		c.Host.Scrollback = 5000

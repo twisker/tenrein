@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/twisker/tenrein/internal/account"
 	"github.com/twisker/tenrein/internal/config"
 	"github.com/twisker/tenrein/internal/localipc"
 	"github.com/twisker/tenrein/internal/notify"
@@ -47,13 +48,14 @@ type inst struct {
 
 // Node is the daemon.
 type Node struct {
-	cfg  *config.Config
-	log  *slog.Logger
-	reg  *rulepack.Registry
-	st   *store.Store
-	ntf  *notify.Notifier
-	info proto.NodeInfo
-	mesh *meshState
+	cfg   *config.Config
+	log   *slog.Logger
+	reg   *rulepack.Registry
+	st    *store.Store
+	accts *account.Store
+	ntf   *notify.Notifier
+	info  proto.NodeInfo
+	mesh  *meshState
 
 	mu       sync.Mutex
 	insts    map[string]*inst
@@ -71,11 +73,16 @@ func New(cfg *config.Config, log *slog.Logger) (*Node, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open store: %w", err)
 	}
+	accts, err := account.Open(paths.AccountsFile())
+	if err != nil {
+		log.Warn("open accounts", "err", err)
+	}
 	n := &Node{
 		cfg:      cfg,
 		log:      log,
 		reg:      rulepack.NewRegistry(paths.Adapters()),
 		st:       st,
+		accts:    accts,
 		ntf:      notify.New(cfg.Notify, log),
 		insts:    map[string]*inst{},
 		watching: map[string]bool{},
@@ -323,6 +330,9 @@ func (n *Node) observe(id, summary string, step func(*state.Fuser) (state.Report
 	n.mu.Unlock()
 
 	if changed {
+		if eff.Status == state.BlockedQuota && n.accts != nil && snap.Account != "" {
+			n.accts.RecordQuotaBlock(snap.Adapter, snap.Account, eff.Extract["reset_at"])
+		}
 		if err := n.st.AddHistory(id, eff); err != nil {
 			n.log.Warn("history", "err", err)
 		}

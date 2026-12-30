@@ -42,6 +42,8 @@ func Execute() int {
 		hookCmd(),
 		hostCmd(),
 		adapterCmd(),
+		accountCmd(),
+		switchCmd(),
 		notifyCmd(),
 		tuiCmd(),
 		doctorCmd(),

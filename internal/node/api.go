@@ -191,6 +191,27 @@ func (n *Node) dispatch(ctx context.Context, c Caller, req proto.Request) proto.
 		}
 		return ok(req.ID, res)
 
+	case "account.list":
+		if !c.Allows(ScopeRead) && !c.Allows(ScopeAccount) {
+			return fail(req.ID, proto.Errf(proto.CodeForbidden, "certificate %s lacks scope read/account", c.CertID))
+		}
+		p, e := decode[proto.AccountListParams](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		return ok(req.ID, n.ListAccounts(p.Harness))
+
+	case "account.switch":
+		p, e := decode[proto.AccountSwitchParams](req)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		res, e := n.SwitchAccount(ctx, c, p)
+		if e != nil {
+			return fail(req.ID, e)
+		}
+		return ok(req.ID, res)
+
 	case "audit.query":
 		if e := need(ScopeAdmin); e != nil {
 			return fail(req.ID, e)

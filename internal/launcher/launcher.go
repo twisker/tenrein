@@ -52,13 +52,14 @@ func Launch(name, real string, argv []string) int {
 	reg := rulepack.NewRegistry(paths.Adapters())
 	pack := reg.ForCommand(name)
 	code, err := host.Run(host.Options{
-		Name:       name,
-		Argv:       argv,
-		Real:       real,
-		Pack:       pack,
-		Scrollback: cfg.Host.Scrollback,
-		BusyPolicy: cfg.Host.BusyPolicy,
-		Log:        log,
+		Name:        name,
+		Argv:        argv,
+		Real:        real,
+		Pack:        pack,
+		Scrollback:  cfg.Host.Scrollback,
+		BusyPolicy:  cfg.Host.BusyPolicy,
+		DetachOnHUP: cfg.Host.DetachOnHUP,
+		Log:         log,
 	})
 	if err != nil {
 		if errors.Is(err, host.ErrStart) {

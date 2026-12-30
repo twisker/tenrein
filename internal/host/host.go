@@ -1,6 +1,7 @@
 // Package host runs a harness inside a managed PTY (PRD §7.3): transparent
 // terminal passthrough, a virtual screen for state detection, input
-// injection, live attach, and a per-session socket the node talks to.
+// injection, live attach, in-place restart (FR-ACCT-03), headless / detach
+// mode (FR-SHIM-14), and a per-session socket the node talks to.
 package host
 
 import (
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,38 +41,49 @@ var ErrStart = errors.New("host: failed before starting child")
 
 // Options configure a host session.
 type Options struct {
-	Name       string   // harness command name, e.g. "claude"
-	Argv       []string // full argv of the real program
-	Real       string   // resolved real executable
-	Pack       *rulepack.Pack
-	Scrollback int
-	// BusyPolicy decides what happens to remote input while the local user
-	// is typing: "queue" (default) or "reject".
-	BusyPolicy string
-	Log        *slog.Logger
+	SessionID   string // optional predetermined session id
+	Name        string // harness command name, e.g. "claude"
+	Argv        []string
+	Real        string // resolved real executable
+	Dir         string // working directory (default: os.Getwd())
+	Pack        *rulepack.Pack
+	Scrollback  int
+	BusyPolicy  string // "queue" (default) | "reject"
+	Headless    bool   // run detached without a local TTY (FR-HANDOFF-04)
+	DetachOnHUP bool   // keep running in background if local terminal closes (FR-SHIM-14)
+	Account     string
+	ExtraEnv    map[string]string
+	Log         *slog.Logger
+}
+
+type restartOrder struct {
+	req  proto.RestartRequest
+	done chan error
 }
 
 // Session is a running host.
 type Session struct {
-	opts  Options
-	info  proto.HostInfo
-	proc  ptyx.Process
-	scr   *Screen
-	log   *slog.Logger
-	start time.Time
+	opts    Options
+	baseEnv []string
+	cwd     string
+	info    proto.HostInfo
+	scr     *Screen
+	log     *slog.Logger
+	start   time.Time
 
+	procMu    sync.RWMutex
+	proc      ptyx.Process
+	detached  atomic.Bool
 	lastLocal atomic.Int64 // unix nano of last local keystroke
 	writeMu   sync.Mutex   // serialises writes into the PTY
-	// resetDeb is set after remote input: the node then holds a provisional
-	// state, so the next stable screen classification must be re-emitted
-	// even if it equals the previous one.
-	resetDeb atomic.Bool
+	resetDeb  atomic.Bool
 
 	mu       sync.Mutex
 	cur      state.Report
 	summary  string
 	subs     map[chan proto.HostEvent]struct{}
 	attaches map[chan []byte]struct{}
+	pendingR *restartOrder
 	exited   bool
 	exitCode int
 	done     chan struct{}
@@ -80,6 +93,35 @@ func newID() string {
 	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func mergeEnv(base []string, overrides map[string]string) []string {
+	if len(overrides) == 0 {
+		return append([]string(nil), base...)
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	seen := map[string]bool{}
+	for _, kv := range base {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			out = append(out, kv)
+			continue
+		}
+		if v, exists := overrides[k]; exists {
+			seen[k] = true
+			if v != "" {
+				out = append(out, k+"="+v)
+			}
+			continue
+		}
+		out = append(out, kv)
+	}
+	for k, v := range overrides {
+		if !seen[k] && v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return out
 }
 
 // Run executes the harness under a PTY and returns its exit code. If it
@@ -94,23 +136,38 @@ func Run(opts Options) (int, error) {
 	}
 	stdinFd := int(os.Stdin.Fd())
 	stdoutFd := int(os.Stdout.Fd())
-	cols, rows, err := term.GetSize(stdoutFd)
-	if err != nil {
-		cols, rows = 80, 24
+	cols, rows := 120, 36
+	if !opts.Headless {
+		if c, r, err := term.GetSize(stdoutFd); err == nil {
+			cols, rows = c, r
+		} else {
+			cols, rows = 80, 24
+		}
 	}
 
-	id := newID()
-	cwd, _ := os.Getwd()
-	env := os.Environ()
-	env = shim.MarkActive(env, opts.Name)
+	id := opts.SessionID
+	if id == "" {
+		id = newID()
+	}
+	cwd := opts.Dir
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	baseEnv := os.Environ()
+	baseEnv = shim.MarkActive(baseEnv, opts.Name)
 	if opts.Real != "" {
-		env = shim.MarkUsed(env, opts.Real)
+		baseEnv = shim.MarkUsed(baseEnv, opts.Real)
 	}
-	env = append(env, EnvSession+"="+id)
+	baseEnv = append(baseEnv, EnvSession+"="+id)
+	env := mergeEnv(baseEnv, opts.ExtraEnv)
 
-	restoreConsole, err := prepareConsole()
-	if err != nil {
-		return 0, fmt.Errorf("%w: console: %v", ErrStart, err)
+	restoreConsole := func() {}
+	if !opts.Headless {
+		var err error
+		restoreConsole, err = prepareConsole()
+		if err != nil {
+			return 0, fmt.Errorf("%w: console: %v", ErrStart, err)
+		}
 	}
 	proc, err := ptyx.Start(ptyx.Options{Argv: opts.Argv, Env: env, Dir: cwd, Cols: cols, Rows: rows})
 	if err != nil {
@@ -120,6 +177,8 @@ func Run(opts Options) (int, error) {
 
 	s := &Session{
 		opts:     opts,
+		baseEnv:  baseEnv,
+		cwd:      cwd,
 		proc:     proc,
 		scr:      NewScreen(cols, rows, opts.Scrollback),
 		log:      opts.Log,
@@ -129,49 +188,89 @@ func Run(opts Options) (int, error) {
 		attaches: map[chan []byte]struct{}{},
 		done:     make(chan struct{}),
 	}
+	s.detached.Store(opts.Headless)
 	s.info = proto.HostInfo{
 		SessionID: id, Harness: opts.Name, Pack: opts.Pack.ID, Argv: opts.Argv, Real: opts.Real,
 		Cwd: cwd, PID: proc.Pid(), HostPID: os.Getpid(), StartedAt: s.start,
-		Cols: cols, Rows: rows, Version: version.Version,
+		Cols: cols, Rows: rows, Version: version.Version, Account: opts.Account,
 	}
 
 	// From here on the child is running: every failure is logged, never fatal.
 	var oldState *term.State
-	if term.IsTerminal(stdinFd) {
+	if !opts.Headless && term.IsTerminal(stdinFd) {
 		if st, err := term.MakeRaw(stdinFd); err == nil {
 			oldState = st
 		} else {
 			s.log.Warn("raw mode failed", "err", err)
 		}
 	}
+	var restoreOnce sync.Once
 	restore := func() {
-		if oldState != nil {
-			_ = term.Restore(stdinFd, oldState)
-		}
-		restoreConsole()
+		restoreOnce.Do(func() {
+			if oldState != nil {
+				_ = term.Restore(stdinFd, oldState)
+			}
+			restoreConsole()
+		})
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	outputDone := make(chan struct{})
-	go s.pumpOutput(outputDone)
-	go s.pumpInput()
-	go s.watchResize(ctx, stdoutFd)
-	go s.forwardSignals(ctx)
+	if !opts.Headless {
+		go s.pumpInput()
+		go s.watchResize(ctx, stdoutFd)
+	}
+	go s.forwardSignals(ctx, restore)
 	go s.evalLoop(ctx)
 	if err := s.serve(ctx); err != nil {
 		s.log.Warn("session socket unavailable; running unmanaged", "err", err)
 	}
 
-	code, werr := proc.Wait()
-	if werr != nil {
-		s.log.Warn("wait", "err", werr)
+	var code int
+	for {
+		cur := s.currentProc()
+		outputDone := make(chan struct{})
+		go s.pumpOutput(cur, outputDone)
+
+		c, werr := cur.Wait()
+		if werr != nil {
+			s.log.Warn("wait", "err", werr)
+		}
+		select {
+		case <-outputDone:
+		case <-time.After(300 * time.Millisecond):
+		}
+		_ = cur.Close()
+		code = c
+
+		order := s.takeRestart()
+		if order == nil {
+			break
+		}
+		nextProc, rerr := s.spawnReplacement(order.req)
+		if rerr != nil {
+			s.log.Warn("in-place restart failed", "err", rerr)
+			order.done <- rerr
+			break
+		}
+		s.setProc(nextProc)
+		order.done <- nil
+		if order.req.ContinueText != "" || len(order.req.ContinueKeys) > 0 {
+			delay := order.req.ContinueDelayMS
+			if delay <= 0 {
+				delay = 1500
+			}
+			go func(r proto.RestartRequest, d time.Duration) {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(d):
+				}
+				_, _ = s.Inject(ctx, proto.InputRequest{
+					Text: r.ContinueText, Keys: r.ContinueKeys, Submit: r.ContinueSubmit, Force: true,
+				})
+			}(order.req, time.Duration(delay)*time.Millisecond)
+		}
 	}
-	// Let trailing output flush, then close the PTY to end the pump.
-	select {
-	case <-outputDone:
-	case <-time.After(300 * time.Millisecond):
-	}
-	_ = proc.Close()
 
 	s.mu.Lock()
 	s.exited, s.exitCode = true, code
@@ -180,23 +279,116 @@ func Run(opts Options) (int, error) {
 	s.publish(proto.HostEvent{Type: "exit", At: time.Now(), ExitCode: &code,
 		State: &state.Report{Status: state.Stopped, Source: state.SrcProcess, At: time.Now(), Reason: reason}})
 	close(s.done)
-	time.Sleep(150 * time.Millisecond) // give subscribers a moment to read the exit event
+	time.Sleep(150 * time.Millisecond)
 	cancel()
 	restore()
 	_ = os.Remove(paths.HostSocket(id))
 	return code, nil
 }
 
-// pumpOutput copies child output to the local terminal, the virtual screen
-// and every attached client.
-func (s *Session) pumpOutput(done chan struct{}) {
+func (s *Session) currentProc() ptyx.Process {
+	s.procMu.RLock()
+	defer s.procMu.RUnlock()
+	return s.proc
+}
+
+func (s *Session) setProc(p ptyx.Process) {
+	s.procMu.Lock()
+	s.proc = p
+	s.procMu.Unlock()
+}
+
+func (s *Session) takeRestart() *restartOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o := s.pendingR
+	s.pendingR = nil
+	return o
+}
+
+// Restart stops the current child and starts a replacement inside the exact
+// same host session & terminal window (FR-ACCT-03).
+func (s *Session) Restart(ctx context.Context, req proto.RestartRequest) error {
+	order := &restartOrder{req: req, done: make(chan error, 1)}
+	s.mu.Lock()
+	if s.exited {
+		s.mu.Unlock()
+		return errors.New("session already exited")
+	}
+	if s.pendingR != nil {
+		s.mu.Unlock()
+		return errors.New("restart already in progress")
+	}
+	s.pendingR = order
+	s.mu.Unlock()
+
+	cur := s.currentProc()
+	if cur != nil {
+		stopProcess(cur)
+	}
+	select {
+	case err := <-order.done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(15 * time.Second):
+		return errors.New("timed out waiting for child restart")
+	}
+}
+
+func (s *Session) spawnReplacement(req proto.RestartRequest) (ptyx.Process, error) {
+	cols, rows := s.scr.Size()
+	real := s.opts.Real
+	if real == "" && len(s.opts.Argv) > 0 {
+		real = s.opts.Argv[0]
+	}
+	argv := s.opts.Argv
+	if len(req.Args) > 0 {
+		argv = shim.Command(real, req.Args)
+	}
+	env := mergeEnv(s.baseEnv, req.Env)
+	banner := fmt.Sprintf("\r\n[tenrein] restarting %s (account: %s)...\r\n", s.opts.Name, req.Account)
+	if !s.detached.Load() {
+		_, _ = os.Stdout.WriteString(banner)
+	}
+	_, _ = s.scr.Write([]byte(banner))
+	s.broadcast([]byte(banner))
+
+	next, err := ptyx.Start(ptyx.Options{Argv: argv, Env: env, Dir: s.cwd, Cols: cols, Rows: rows})
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	s.resetDeb.Store(true)
+	s.mu.Lock()
+	s.info.PID = next.Pid()
+	s.info.Argv = argv
+	if req.Account != "" {
+		s.info.Account = req.Account
+	}
+	s.cur = state.Report{Status: state.Running, Source: state.SrcProcess, At: now, Reason: "restarted with account " + req.Account}
+	infoCopy := s.info
+	curCopy := s.cur
+	s.mu.Unlock()
+
+	s.publish(proto.HostEvent{Type: "hello", At: now, Info: &infoCopy, State: &curCopy})
+	return next, nil
+}
+
+// pumpOutput copies child output to the local terminal (unless detached),
+// the virtual screen and every attached client.
+func (s *Session) pumpOutput(p ptyx.Process, done chan struct{}) {
 	defer close(done)
 	buf := make([]byte, 32*1024)
 	for {
-		n, err := s.proc.Read(buf)
+		n, err := p.Read(buf)
 		if n > 0 {
 			chunk := buf[:n]
-			_, _ = os.Stdout.Write(chunk)
+			if !s.detached.Load() {
+				if _, werr := os.Stdout.Write(chunk); werr != nil && s.opts.DetachOnHUP {
+					s.detached.Store(true)
+				}
+			}
 			_, _ = s.scr.Write(chunk)
 			s.broadcast(chunk)
 		}
@@ -211,13 +403,18 @@ func (s *Session) pumpInput() {
 	buf := make([]byte, 4096)
 	for {
 		n, err := os.Stdin.Read(buf)
-		if n > 0 {
+		if n > 0 && !s.detached.Load() {
 			s.lastLocal.Store(time.Now().UnixNano())
 			s.writeMu.Lock()
-			_, _ = s.proc.Write(buf[:n])
+			if p := s.currentProc(); p != nil {
+				_, _ = p.Write(buf[:n])
+			}
 			s.writeMu.Unlock()
 		}
 		if err != nil {
+			if s.opts.DetachOnHUP {
+				s.detached.Store(true)
+			}
 			return
 		}
 	}
@@ -227,7 +424,9 @@ func (s *Session) resize(cols, rows int) {
 	if cols <= 0 || rows <= 0 {
 		return
 	}
-	_ = s.proc.Resize(cols, rows)
+	if p := s.currentProc(); p != nil {
+		_ = p.Resize(cols, rows)
+	}
 	s.scr.Resize(cols, rows)
 	s.mu.Lock()
 	s.info.Cols, s.info.Rows = cols, rows
@@ -236,6 +435,9 @@ func (s *Session) resize(cols, rows int) {
 
 // localBusy reports whether the local user typed within the guard window.
 func (s *Session) localBusy() bool {
+	if s.detached.Load() {
+		return false
+	}
 	last := s.lastLocal.Load()
 	return last != 0 && time.Since(time.Unix(0, last)) < 500*time.Millisecond
 }
@@ -273,17 +475,19 @@ func (s *Session) Inject(ctx context.Context, req proto.InputRequest) (queued bo
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	defer s.resetDeb.Store(true)
-	// Text and the submitting Enter are written separately: many TUIs treat
-	// a single burst ending in \r as a paste and keep the newline literal.
+	p := s.currentProc()
+	if p == nil {
+		return queued, errors.New("no active child process")
+	}
 	if req.Submit && len(data) > 1 {
-		if _, err := s.proc.Write(data[:len(data)-1]); err != nil {
+		if _, err := p.Write(data[:len(data)-1]); err != nil {
 			return queued, err
 		}
 		time.Sleep(60 * time.Millisecond)
-		_, err = s.proc.Write(data[len(data)-1:])
+		_, err = p.Write(data[len(data)-1:])
 		return queued, err
 	}
-	_, err = s.proc.Write(data)
+	_, err = p.Write(data)
 	return queued, err
 }
 
@@ -328,7 +532,6 @@ func (s *Session) evalLoop(ctx context.Context) {
 					s.observe(deb, m, now)
 				}
 			} else if lastClass != state.Unknown {
-				// No new output: let a pending candidate mature.
 				s.observe(deb, rulepack.Match{State: lastClass}, now)
 			}
 		}
@@ -359,7 +562,6 @@ func (s *Session) setSummary(sum string) {
 	s.publish(proto.HostEvent{Type: "summary", At: time.Now(), Summary: sum})
 }
 
-// subscribe registers an event channel and returns the hello event.
 func (s *Session) subscribe() (chan proto.HostEvent, proto.HostEvent) {
 	ch := make(chan proto.HostEvent, 64)
 	s.mu.Lock()
@@ -387,7 +589,7 @@ func (s *Session) publish(ev proto.HostEvent) {
 	for ch := range s.subs {
 		select {
 		case ch <- ev:
-		default: // slow subscriber: drop rather than block the session
+		default:
 		}
 	}
 }
@@ -442,7 +644,6 @@ func (s *Session) Snapshot(lines int, styled bool) proto.Snapshot {
 	return snap
 }
 
-// announce tells the node (if running) that a new session exists.
 func (s *Session) announce() {
 	c := localipc.Client(paths.NodeSocket(), 2*time.Second)
 	resp, err := c.Post("http://unix/v1/host/announce?id="+s.info.SessionID, "application/json", nil)
@@ -466,6 +667,6 @@ func (s *Session) serve(ctx context.Context) error {
 		}
 	}()
 	go s.announce()
-	s.log.Info("host session", "id", s.info.SessionID, "sock", filepath.Base(sock), "argv", s.opts.Argv)
+	s.log.Info("host session", "id", s.info.SessionID, "sock", filepath.Base(sock), "argv", s.opts.Argv, "headless", s.opts.Headless)
 	return nil
 }

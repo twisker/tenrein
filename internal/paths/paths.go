@@ -63,6 +63,14 @@ func DeviceCertFile() string { return filepath.Join(KeysDir(), "device.crt") }
 func IssuedCertsDir() string { return filepath.Join(KeysDir(), "issued") }
 func RosterFile() string     { return filepath.Join(Root(), "roster.json") }
 func NetConfigFile() string  { return filepath.Join(Root(), "easytier.toml") }
+func AccountsFile() string   { return filepath.Join(Root(), "accounts.json") }
+func ProfilesDir() string    { return filepath.Join(Root(), "profiles") }
+func HandoffsDir() string    { return filepath.Join(Root(), "handoffs") }
+
+// ProfileDir returns the isolated config directory for one harness profile.
+func ProfileDir(harness, name string) string {
+	return filepath.Join(ProfilesDir(), harness, name)
+}
 
 // HostSocket returns the socket path for a host session id.
 func HostSocket(id string) string { return filepath.Join(HostSockDir(), id+".sock") }

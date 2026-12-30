@@ -107,3 +107,38 @@ type ActionResult struct {
 	Verb     string `json:"verb"`
 	Queued   bool   `json:"queued,omitempty"`
 }
+
+// AccountListParams queries profiles on a node.
+type AccountListParams struct {
+	Harness string `json:"harness,omitempty"`
+}
+
+// AccountSwitchParams switches an instance's account profile in place (FR-ACCT-03).
+type AccountSwitchParams struct {
+	ID      string `json:"id"`
+	Profile string `json:"profile"`
+	Confirm bool   `json:"confirm"`
+}
+
+// HandoffPreviewParams generates a preview handoff bundle (FR-HANDOFF-01).
+type HandoffPreviewParams struct {
+	ID            string `json:"id"`
+	TargetHarness string `json:"target_harness"`
+}
+
+// HandoffExecuteParams launches the target harness with the handoff bundle (FR-HANDOFF-02).
+type HandoffExecuteParams struct {
+	ID            string `json:"id"`
+	TargetHarness string `json:"target_harness"`
+	Account       string `json:"account,omitempty"`
+	TaskMD        string `json:"task_md,omitempty"` // optional user-edited task.md (FR-HANDOFF-03)
+	Confirm       bool   `json:"confirm"`
+}
+
+// HandoffResult is returned by handoff.execute.
+type HandoffResult struct {
+	OK            bool   `json:"ok"`
+	NewInstanceID string `json:"new_instance_id"`
+	BundleDir     string `json:"bundle_dir"`
+	TargetHarness string `json:"target_harness"`
+}
