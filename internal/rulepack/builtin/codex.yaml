@@ -1,0 +1,55 @@
+# OpenAI Codex CLI.
+id: codex
+name: Codex CLI
+kind: cli
+verified: true
+detect:
+  shim_names: [codex]
+  process_names: [codex, codex.exe]
+hooks:
+  installer: codex
+  # Codex `notify` program payload "type" values.
+  event_map:
+    agent-turn-complete: IDLE_DONE
+    approval-requested: WAITING_APPROVAL
+    PermissionRequest: WAITING_APPROVAL
+    Stop: IDLE_DONE
+screen:
+  debounce_ms: 800
+  summary_ignore:
+    - 'esc to interrupt'
+    - '⏎ send'
+    - '^\s*›\s*$'
+screen_rules:
+  - state: WAITING_APPROVAL
+    tail: 20
+    any:
+      - 'Allow command\?'
+      - 'Would you like to (run the following command|make the following edits)'
+      - '\[y/N\]'
+  - state: BLOCKED_QUOTA
+    tail: 20
+    any:
+      - "(?i)you've hit your usage limit"
+      - '(?i)usage limit'
+      - '(?i)rate limit'
+      - '\b429\b'
+    extract:
+      reset_at: '(?i)try again (?:at|in) (?P<v>[^.\n]+)'
+  - state: RUNNING
+    tail: 15
+    any: ['(?i)esc to interrupt']
+  - state: ERROR
+    tail: 15
+    any: ['(?i)stream error', '(?i)unexpected status \d{3}']
+actions:
+  approve: { keys: ["y"] }
+  deny: { keys: ["Escape"] }
+  continue: { text: "continue", submit: true }
+  interrupt: { keys: ["Escape"] }
+resume:
+  args: ["resume", "--last"]
+account:
+  env: CODEX_HOME
+handoff:
+  transcript_glob: "${CODEX_HOME:-~/.codex}/sessions/**/*.jsonl"

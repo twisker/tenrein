@@ -1,0 +1,23 @@
+# Fallback for any CLI without a dedicated pack.
+id: generic
+name: Generic CLI
+kind: cli
+detect:
+  shim_names: []
+screen:
+  debounce_ms: 1000
+screen_rules:
+  - state: WAITING_APPROVAL
+    tail: 5
+    any: ['\[y/N\]', '\[Y/n\]', '\(y/n\)', '\(yes/no\)']
+  - state: BLOCKED_QUOTA
+    tail: 10
+    any: ['(?i)usage limit', '(?i)rate limit', '(?i)quota exceeded', '\b429\b']
+  - state: RUNNING
+    tail: 10
+    any: ['(?i)esc to (interrupt|cancel)', '(?i)ctrl-c to (stop|cancel)']
+actions:
+  approve: { keys: ["y", "Enter"] }
+  deny: { keys: ["n", "Enter"] }
+  continue: { text: "continue", submit: true }
+  interrupt: { keys: ["Ctrl-C"] }

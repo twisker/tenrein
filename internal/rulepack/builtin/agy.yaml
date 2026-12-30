@@ -1,0 +1,31 @@
+# Google Antigravity CLI (`agy`).
+id: agy
+name: Antigravity CLI
+kind: cli
+verified: false   # hooks, account isolation and resume args pending (PRD Q2)
+detect:
+  shim_names: [agy, antigravity]
+  process_names: [agy, agy.exe]
+hooks:
+  installer: ""
+  event_map: {}
+screen:
+  debounce_ms: 800
+screen_rules:
+  - state: WAITING_APPROVAL
+    tail: 20
+    any:
+      - '(?i)do you want to (proceed|allow|run)'
+      - '(?i)\b(allow|approve)\b.*\?'
+      - '\[y/N\]|\(y/n\)'
+  - state: BLOCKED_QUOTA
+    tail: 20
+    any: ['(?i)quota', '(?i)rate limit', '(?i)usage limit', '\b429\b']
+  - state: RUNNING
+    tail: 15
+    any: ['(?i)esc to (interrupt|cancel)']
+actions:
+  approve: { keys: ["Enter"] }
+  deny: { keys: ["Escape"] }
+  continue: { text: "continue", submit: true }
+  interrupt: { keys: ["Escape"] }

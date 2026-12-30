@@ -1,0 +1,49 @@
+# Google Gemini CLI.
+id: gemini
+name: Gemini CLI
+kind: cli
+verified: false   # hook event names and prompt texts need re-checking (PRD Q3)
+detect:
+  shim_names: [gemini]
+  process_names: [gemini, gemini.exe]
+hooks:
+  installer: gemini
+  event_map:
+    SessionStart: IDLE_DONE
+    BeforeAgent: RUNNING
+    BeforeTool: RUNNING
+    AfterTool: RUNNING
+    "Notification:ToolPermission": WAITING_APPROVAL
+    Notification: WAITING_INPUT
+    AfterAgent: IDLE_DONE
+    SessionEnd: STOPPED
+screen:
+  debounce_ms: 800
+  summary_ignore:
+    - 'esc to cancel'
+    - 'Type your message'
+screen_rules:
+  - state: WAITING_APPROVAL
+    tail: 20
+    any:
+      - 'Allow execution'
+      - 'Apply this change\?'
+      - '●\s*1\.\s*Yes, allow once'
+  - state: BLOCKED_QUOTA
+    tail: 20
+    any: ['(?i)quota exceeded', 'RESOURCE_EXHAUSTED', '\b429\b']
+  - state: RUNNING
+    tail: 15
+    any: ['(?i)esc to cancel']
+  - state: IDLE_DONE
+    tail: 10
+    any: ['Type your message']
+actions:
+  approve: { keys: ["1"] }
+  deny: { keys: ["Escape"] }
+  continue: { text: "continue", submit: true }
+  interrupt: { keys: ["Escape"] }
+resume:
+  args: ["--resume", "latest"]
+handoff:
+  transcript_glob: "~/.gemini/tmp/**/*.json"

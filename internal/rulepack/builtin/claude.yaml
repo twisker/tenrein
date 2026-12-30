@@ -1,0 +1,70 @@
+# Claude Code CLI. Prompt texts track Claude Code 2.x; adjust when it changes.
+id: claude
+name: Claude Code
+kind: cli
+verified: true
+detect:
+  shim_names: [claude]
+  process_names: [claude, claude.exe]
+hooks:
+  installer: claude
+  # Keys are hook_event_name, optionally ":<notification_type|matcher>".
+  event_map:
+    SessionStart: IDLE_DONE
+    UserPromptSubmit: RUNNING
+    PreToolUse: RUNNING
+    PostToolUse: RUNNING
+    PermissionRequest: WAITING_APPROVAL
+    "Notification:permission_prompt": WAITING_APPROVAL
+    "Notification:idle_prompt": IDLE_DONE
+    "Notification:elicitation_dialog": WAITING_INPUT
+    "Notification:auth_success": ignore
+    Notification: WAITING_INPUT
+    Stop: IDLE_DONE
+    SubagentStop: ignore
+    PreCompact: ignore
+    SessionEnd: STOPPED
+screen:
+  debounce_ms: 800
+  summary_ignore:
+    - '^\s*[─━╭╮╰╯│]+\s*$'
+    - '\? for shortcuts'
+    - 'esc to interrupt'
+    - '^\s*>\s*$'
+screen_rules:
+  - state: WAITING_APPROVAL
+    tail: 20
+    any:
+      - 'Do you want to (proceed|make this edit|create|allow|run)'
+      - '❯\s*1\.\s*Yes'
+  - state: BLOCKED_QUOTA
+    tail: 20
+    any:
+      - '(?i)usage limit reached'
+      - '(?i)\b\d+-hour limit reached'
+      - "(?i)you've hit your (usage )?limit"
+      - '(?i)weekly limit reached'
+    extract:
+      reset_at: '(?i)resets\s+(?P<v>[^\n·∙|]+)'
+  - state: RUNNING
+    tail: 15
+    any: ['(?i)esc to interrupt']
+  - state: ERROR
+    tail: 15
+    any:
+      - 'API Error: \d{3}'
+      - '(?i)request timed out'
+  - state: IDLE_DONE
+    tail: 10
+    any: ['\? for shortcuts']
+actions:
+  approve: { keys: ["1"] }
+  deny: { keys: ["Escape"] }
+  continue: { text: "continue", submit: true }
+  interrupt: { keys: ["Escape"] }
+resume:
+  args: ["--continue"]
+account:
+  env: CLAUDE_CONFIG_DIR
+handoff:
+  transcript_glob: "${CLAUDE_CONFIG_DIR:-~/.claude}/projects/**/*.jsonl"
